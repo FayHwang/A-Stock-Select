@@ -28,6 +28,7 @@ TODAY = date.today().strftime("%Y-%m-%d")
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 OUTPUT_CSV = os.path.join(SCRIPT_DIR, f"选股结果_{TODAY}.csv")
 HTML_REPORT = os.path.join(SCRIPT_DIR, f"选股报告_{TODAY}.html")
+OUTPUT_XLSX = os.path.join(SCRIPT_DIR, f"选股看板_{TODAY}.xlsx")
 TRADE_LOG = os.path.join(SCRIPT_DIR, "trade_log.json")
 PRIVATE_PLACEMENT_CACHE = os.path.join(SCRIPT_DIR, "private_placement_cache.json")
 INDUSTRY_MAP_FILE = os.path.join(SCRIPT_DIR, "industry_map.json")
@@ -1624,6 +1625,381 @@ def attach_display_fields(df, industry_map):
         out["建议仓位类型"] = out["候选层级"].map(_suggested_position_for_level)
     return out
 
+def infer_buy_point(row):
+    strategy = str(row.get("策略信号", ""))
+    phase = str(row.get("量能阶段", ""))
+    ma20_pct = _f(row.get("距MA20%", 0))
+    if "海龟突破" in strategy:
+        return "突破前20日高点"
+    if "金叉放量" in strategy:
+        return "MA5上穿MA20放量"
+    if "RPS强势" in strategy:
+        return "强势回踩或突破确认"
+    if "错杀低吸" in strategy:
+        return "趋势错杀低吸"
+    if phase in ("平台突破量", "主升加速量"):
+        return "放量突破"
+    if phase == "缩量回踩" or -5 <= ma20_pct <= 3:
+        return "回踩MA20确认"
+    return "等待买点"
+
+def infer_stop_loss(row):
+    close = _f(row.get("收盘价", row.get("现价", 0)))
+    ma20 = _f(row.get("ma20", 0))
+    ma60 = _f(row.get("ma60", 0))
+    pos = str(row.get("建议仓位类型", row.get("仓位类型", "")))
+    base = ma60 if pos == "核心仓" and ma60 > 0 else ma20
+    if base <= 0 and close > 0:
+        base = close * 0.92
+    if base <= 0:
+        return ""
+    return round(base * 0.97, 2)
+
+def infer_action_advice(row):
+    score = _f(row.get("综合评分", 0))
+    pos = str(row.get("建议仓位类型", row.get("仓位类型", "")))
+    risks = risk_labels(row)
+    has_risk = any(label != "无明显风险" for label in risks)
+    if score < 60:
+        return "剔除或仅跟踪"
+    if has_risk:
+        return "先风控复核"
+    if pos == "核心仓":
+        return "核心仓分批配置" if score >= 85 else "小仓跟踪核心逻辑"
+    if pos == "卫星仓":
+        return "趋势仓分批介入"
+    if pos == "刺客仓":
+        return "短线轻仓试错"
+    return "观察等待"
+
+def excel_risk_score(row):
+    score = 0.0
+    labels = risk_labels(row)
+    if any(label != "无明显风险" for label in labels):
+        score += 50
+    score += max(0, 60 - _f(row.get("综合评分", 0)))
+    score += max(0, 50 - _f(row.get("筹码位置得分", 50))) * 0.8
+    score += _f(row.get("未来30日解禁%", 0)) * 1.5
+    if str(row.get("防坑标签", "")).strip():
+        score += 20
+    return round(score, 1)
+
+def _excel_detail_df(all_selected):
+    df = all_selected.copy()
+    if df.empty:
+        return df
+    df["买点类型"] = df.apply(infer_buy_point, axis=1)
+    df["止损位"] = df.apply(infer_stop_loss, axis=1)
+    df["操作建议"] = df.apply(infer_action_advice, axis=1)
+    df["标签"] = df.apply(
+        lambda r: "+".join([x for x in [
+            str(r.get("仓位类型", "")).strip(),
+            str(r.get("候选层级", "")).strip(),
+            str(r.get("量能阶段", "")).strip(),
+            str(r.get("策略信号", "")).strip(),
+        ] if x]),
+        axis=1,
+    )
+    df["风险提示"] = df["风险标签"] if "风险标签" in df.columns else df.apply(_risk_label_text, axis=1)
+    df["风险分"] = df.apply(excel_risk_score, axis=1)
+    return df
+
+def export_excel_dashboard(all_selected, stats):
+    from openpyxl import Workbook
+    from openpyxl.chart import BarChart, PieChart, Reference
+    from openpyxl.formatting.rule import CellIsRule, DataBarRule, FormulaRule
+    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+    from openpyxl.utils import get_column_letter
+    from openpyxl.worksheet.table import Table, TableStyleInfo
+
+    df = _excel_detail_df(all_selected)
+    wb = Workbook()
+    ws_overview = wb.active
+    ws_overview.title = "选股总览"
+    ws_detail = wb.create_sheet("候选池明细")
+    ws_desc = wb.create_sheet("字段说明")
+
+    palette = {
+        "navy": "1F4E78",
+        "blue": "D9EAF7",
+        "green": "E2F0D9",
+        "orange": "FCE4D6",
+        "red": "F4CCCC",
+        "gray": "E7E6E6",
+        "yellow": "FFF2CC",
+        "white": "FFFFFF",
+        "border": "D9E2F3",
+    }
+    fills = {
+        "header": PatternFill("solid", fgColor=palette["navy"]),
+        "blue": PatternFill("solid", fgColor=palette["blue"]),
+        "green": PatternFill("solid", fgColor=palette["green"]),
+        "orange": PatternFill("solid", fgColor=palette["orange"]),
+        "yellow": PatternFill("solid", fgColor=palette["yellow"]),
+        "core": PatternFill("solid", fgColor=palette["green"]),
+        "sat": PatternFill("solid", fgColor=palette["blue"]),
+        "assassin": PatternFill("solid", fgColor=palette["orange"]),
+        "risk": PatternFill("solid", fgColor=palette["red"]),
+        "gray": PatternFill("solid", fgColor=palette["gray"]),
+        "high": PatternFill("solid", fgColor=palette["yellow"]),
+        "white": PatternFill("solid", fgColor=palette["white"]),
+    }
+    thin = Side(style="thin", color=palette["border"])
+    border = Border(left=thin, right=thin, top=thin, bottom=thin)
+
+    def style_title(ws, rng, title):
+        ws.merge_cells(rng)
+        cell = ws[rng.split(":")[0]]
+        cell.value = title
+        cell.fill = fills["header"]
+        cell.font = Font(color="FFFFFF", bold=True, size=15)
+        cell.alignment = Alignment(horizontal="center", vertical="center")
+
+    def style_range(ws, cell_range):
+        for row in ws[cell_range]:
+            for cell in row:
+                cell.border = border
+                cell.alignment = Alignment(vertical="center", wrap_text=True)
+
+    def set_widths(ws, min_width=10, max_width=28):
+        for col in range(1, ws.max_column + 1):
+            letter = get_column_letter(col)
+            max_len = 0
+            for cell in ws[letter]:
+                val = "" if cell.value is None else str(cell.value)
+                max_len = max(max_len, min(len(val), max_width))
+            ws.column_dimensions[letter].width = max(min_width, min(max_len + 2, max_width))
+
+    # 选股总览
+    ws_overview.sheet_view.showGridLines = False
+    style_title(ws_overview, "A1:H1", f"A股选股总览 {TODAY}")
+    kpis = [
+        ("今日候选股总数", len(df)),
+        ("刺客仓数量", int((df["仓位类型"] == "刺客仓").sum()) if not df.empty else 0),
+        ("卫星仓数量", int((df["仓位类型"] == "卫星仓").sum()) if not df.empty else 0),
+        ("核心仓数量", int((df["仓位类型"] == "核心仓").sum()) if not df.empty else 0),
+        ("观察池数量", int(stats.get("observation_count", int((df.get("候选层级", "") == "观察").sum()) if not df.empty else 0))),
+        ("风险剔除数量", int(stats.get("risk_removed", 0))),
+    ]
+    ws_overview.append([])
+    for idx, (label, value) in enumerate(kpis):
+        r = 3 + idx // 3 * 2
+        c = 1 + idx % 3 * 3
+        ws_overview.cell(r, c, label)
+        ws_overview.cell(r, c + 1, value)
+        ws_overview.cell(r, c).font = Font(bold=True, color="44546A")
+        ws_overview.cell(r, c + 1).font = Font(bold=True, size=16, color="1F4E78")
+        ws_overview.cell(r, c).fill = fills["blue"]
+        ws_overview.cell(r, c + 1).fill = fills["white"]
+        ws_overview.cell(r, c).border = border
+        ws_overview.cell(r, c + 1).border = border
+
+    ws_overview["A8"] = "综合评分前10"
+    ws_overview["E8"] = "风险最高前10"
+    ws_overview["A8"].font = ws_overview["E8"].font = Font(bold=True, color="1F4E78", size=12)
+    top_score = df.sort_values("综合评分", ascending=False).head(10) if not df.empty else pd.DataFrame()
+    top_risk = df.sort_values("风险分", ascending=False).head(10) if not df.empty else pd.DataFrame()
+    score_headers = ["代码", "名称", "综合评分", "建议仓位"]
+    risk_headers = ["代码", "名称", "风险分", "风险提示"]
+    for col, header in enumerate(score_headers, 1):
+        ws_overview.cell(9, col, header)
+    for col, header in enumerate(risk_headers, 5):
+        ws_overview.cell(9, col, header)
+    for i, (_, row) in enumerate(top_score.iterrows(), 10):
+        ws_overview.cell(i, 1, row.get("代码"))
+        ws_overview.cell(i, 2, row.get("名称"))
+        ws_overview.cell(i, 3, _f(row.get("综合评分")))
+        ws_overview.cell(i, 4, row.get("建议仓位类型"))
+    for i, (_, row) in enumerate(top_risk.iterrows(), 10):
+        ws_overview.cell(i, 5, row.get("代码"))
+        ws_overview.cell(i, 6, row.get("名称"))
+        ws_overview.cell(i, 7, _f(row.get("风险分")))
+        ws_overview.cell(i, 8, row.get("风险提示"))
+
+    ws_overview["A22"] = "今日触发最多的策略标签"
+    ws_overview["E22"] = "今日主线板块分布"
+    ws_overview["A22"].font = ws_overview["E22"].font = Font(bold=True, color="1F4E78", size=12)
+    top_tags = stats.get("top_strategy_tags") or []
+    for i, (tag, count) in enumerate(top_tags[:10], 23):
+        ws_overview.cell(i, 1, tag)
+        ws_overview.cell(i, 2, count)
+    sector_counts = df["行业"].fillna("待补充行业").value_counts().head(10) if not df.empty and "行业" in df.columns else pd.Series(dtype=int)
+    for i, (sector, count) in enumerate(sector_counts.items(), 23):
+        ws_overview.cell(i, 5, sector)
+        ws_overview.cell(i, 6, int(count))
+
+    for rng in ("A9:D19", "E9:H19", "A23:B32", "E23:F32"):
+        style_range(ws_overview, rng)
+    for header_row in (9, 23):
+        for cell in ws_overview[header_row]:
+            if cell.value:
+                cell.fill = fills["header"]
+                cell.font = Font(bold=True, color="FFFFFF")
+    for row in ws_overview["G10:G19"]:
+        for cell in row:
+            cell.fill = fills["risk"]
+            cell.font = Font(bold=True, color="9C0006")
+
+    if len(kpis) >= 3:
+        chart_data_row = 35
+        ws_overview.cell(chart_data_row, 1, "仓位")
+        ws_overview.cell(chart_data_row, 2, "数量")
+        for i, (label, value) in enumerate(kpis[1:4], chart_data_row + 1):
+            ws_overview.cell(i, 1, label.replace("数量", ""))
+            ws_overview.cell(i, 2, value)
+        chart = BarChart()
+        chart.title = "三仓数量分布"
+        chart.y_axis.title = "数量"
+        chart.add_data(Reference(ws_overview, min_col=2, min_row=chart_data_row, max_row=chart_data_row + 3), titles_from_data=True)
+        chart.set_categories(Reference(ws_overview, min_col=1, min_row=chart_data_row + 1, max_row=chart_data_row + 3))
+        chart.height = 7
+        chart.width = 11
+        ws_overview.add_chart(chart, "I3")
+    if len(sector_counts) > 0:
+        pie = PieChart()
+        pie.title = "主线板块占比"
+        pie.add_data(Reference(ws_overview, min_col=6, min_row=23, max_row=22 + len(sector_counts)), titles_from_data=False)
+        pie.set_categories(Reference(ws_overview, min_col=5, min_row=23, max_row=22 + len(sector_counts)))
+        pie.height = 7
+        pie.width = 11
+        ws_overview.add_chart(pie, "I18")
+    ws_overview.freeze_panes = "A9"
+    set_widths(ws_overview, 10, 24)
+
+    # 候选池明细
+    detail_cols = [
+        "股票代码", "股票名称", "行业", "收盘价", "候选层级", "建议仓位", "综合评分",
+        "产业空间评分", "公司唯一性评分", "业绩验证评分", "筹码位置评分", "可拿住程度评分",
+        "触发策略", "标签", "风险提示", "买点类型", "止损位", "操作建议",
+    ]
+    source_map = {
+        "股票代码": "代码", "股票名称": "名称", "建议仓位": "建议仓位类型",
+        "产业空间评分": "产业空间得分", "公司唯一性评分": "公司唯一性得分",
+        "业绩验证评分": "业绩验证得分", "筹码位置评分": "筹码位置得分",
+        "可拿住程度评分": "可拿住程度得分", "触发策略": "策略信号",
+    }
+    ws_detail.append(detail_cols)
+    for _, row in df.iterrows():
+        ws_detail.append([row.get(source_map.get(col, col), "") for col in detail_cols])
+    ws_detail.freeze_panes = "A2"
+    ws_detail.auto_filter.ref = f"A1:{get_column_letter(len(detail_cols))}{max(ws_detail.max_row, 1)}"
+    table = Table(displayName="CandidateDetailTable", ref=ws_detail.auto_filter.ref)
+    table.tableStyleInfo = TableStyleInfo(name="TableStyleMedium2", showFirstColumn=False, showLastColumn=False, showRowStripes=True, showColumnStripes=False)
+    ws_detail.add_table(table)
+    for cell in ws_detail[1]:
+        cell.fill = fills["header"]
+        cell.font = Font(color="FFFFFF", bold=True)
+        cell.alignment = Alignment(horizontal="center", vertical="center")
+        cell.border = border
+    key_cols = {"股票代码", "股票名称", "候选层级", "建议仓位", "综合评分", "风险提示", "操作建议"}
+    col_index = {cell.value: cell.column for cell in ws_detail[1]}
+    score_col = col_index["综合评分"]
+    pos_col = col_index["建议仓位"]
+    risk_col = col_index["风险提示"]
+    for row_idx in range(2, ws_detail.max_row + 1):
+        pos = str(ws_detail.cell(row_idx, pos_col).value or "")
+        score = _f(ws_detail.cell(row_idx, score_col).value)
+        risk = str(ws_detail.cell(row_idx, risk_col).value or "")
+        row_fill = fills["white"]
+        if pos == "核心仓":
+            row_fill = fills["core"]
+        elif pos == "卫星仓":
+            row_fill = fills["sat"]
+        elif pos == "刺客仓":
+            row_fill = fills["assassin"]
+        if score < 60:
+            row_fill = fills["gray"]
+        for col_idx in range(1, len(detail_cols) + 1):
+            cell = ws_detail.cell(row_idx, col_idx)
+            cell.fill = row_fill
+            cell.border = border
+            cell.alignment = Alignment(vertical="center", wrap_text=True)
+            if ws_detail.cell(1, col_idx).value in key_cols:
+                cell.font = Font(bold=True)
+        if risk and risk != "无明显风险":
+            c = ws_detail.cell(row_idx, risk_col)
+            c.fill = fills["risk"]
+            c.font = Font(bold=True, color="9C0006")
+        if score >= 85:
+            c = ws_detail.cell(row_idx, score_col)
+            c.fill = fills["high"]
+            c.font = Font(bold=True, color="9C6500")
+
+    score_letter = get_column_letter(score_col)
+    detail_last = max(ws_detail.max_row, 2)
+    ws_detail.conditional_formatting.add(
+        f"{score_letter}2:{score_letter}{detail_last}",
+        DataBarRule(start_type="num", start_value=0, end_type="num", end_value=100, color="63C384", showValue=True),
+    )
+    ws_detail.conditional_formatting.add(
+        f"{score_letter}2:{score_letter}{detail_last}",
+        CellIsRule(operator="greaterThanOrEqual", formula=["85"], fill=fills["high"], font=Font(bold=True, color="9C6500")),
+    )
+    ws_detail.conditional_formatting.add(
+        f"A2:R{detail_last}",
+        FormulaRule(formula=[f"${score_letter}2<60"], fill=fills["gray"], font=Font(color="666666")),
+    )
+    risk_letter = get_column_letter(risk_col)
+    ws_detail.conditional_formatting.add(
+        f"{risk_letter}2:{risk_letter}{detail_last}",
+        FormulaRule(formula=[f'AND(${risk_letter}2<>"",${risk_letter}2<>"无明显风险")'], fill=fills["risk"], font=Font(bold=True, color="9C0006")),
+    )
+    for col_idx in [4, 7, 8, 9, 10, 11, 12, 17]:
+        for row_idx in range(2, ws_detail.max_row + 1):
+            ws_detail.cell(row_idx, col_idx).number_format = "0.00"
+    set_widths(ws_detail, 10, 30)
+
+    # 字段说明
+    desc_rows = [
+        ["字段", "股票代码", "A股6位证券代码。", "自动生成", "来自行情数据"],
+        ["字段", "股票名称", "证券简称。", "自动生成", "来自行情数据"],
+        ["字段", "行业", "真实行业名称；自动获取失败时显示待补充行业。", "可维护", "优先读取industry_map.json"],
+        ["字段", "收盘价", "最新收盘价或当日现价。", "自动生成", "来自腾讯行情字段"],
+        ["字段", "候选层级", "短线趋势股、趋势成长股、核心成长股、观察、剔除。", "自动生成", "由筛选条件推断"],
+        ["字段", "建议仓位", "刺客仓、卫星仓、核心仓、观察或剔除。", "自动生成", "由候选层级映射"],
+        ["字段", "综合评分", "五维评分+策略信号得分，上限100。", "自动生成", "产业、唯一性、业绩、筹码、可拿住+策略加分"],
+        ["字段", "产业空间评分", "行业/营收/市值空间评分。", "自动生成", "满分20"],
+        ["字段", "公司唯一性评分", "ROE等质量指标评分。", "自动生成", "满分20"],
+        ["字段", "业绩验证评分", "营收和扣非增长评分。", "自动生成", "满分20"],
+        ["字段", "筹码位置评分", "主力资金与均线位置评分。", "自动生成", "满分20"],
+        ["字段", "可拿住程度评分", "RSI、均线结构等持有稳定性评分。", "自动生成", "满分20"],
+        ["字段", "触发策略", "命中的策略信号。", "自动生成", "多个用+连接"],
+        ["字段", "标签", "仓位、层级、量能、策略等组合标签。", "自动生成", "辅助阅读"],
+        ["字段", "风险提示", "防坑、筹码、解禁等风险提示。", "自动生成", "醒目颜色显示"],
+        ["字段", "买点类型", "按策略和量能推断的参考买点。", "自动生成", "不构成交易建议"],
+        ["字段", "止损位", "核心仓参考MA60，其余参考MA20，缺失时按收盘价兜底。", "自动生成", "需人工复核"],
+        ["字段", "操作建议", "按评分、风险和建议仓位生成。", "自动生成", "需结合盘面执行"],
+        ["仓位", "刺客仓", "3-7日短线趋势股，重视换手、量比、成交额。", "自动生成", "小仓快进快出"],
+        ["仓位", "卫星仓", "1-3个月趋势成长股，重视MA20和趋势强度。", "自动生成", "趋势跟踪分批"],
+        ["仓位", "核心仓", "3-12个月核心成长股，重视营收、ROE、扣非。", "自动生成", "长期核心配置"],
+        ["评分", "综合评分算法", "五维评分之和加策略信号得分，最高100分。", "自动生成", "策略信号最多加20分"],
+        ["维护", "industry_map.json", "股票代码到行业名称的手工映射表。", "人工维护", "自动接口失败时补充"],
+    ]
+    for tag, info in TAG_EXPLANATIONS.items():
+        desc_rows.append(["标签", tag, info.get("why", ""), info.get("effect", ""), f"{info.get('conditions','')}；{info.get('position','')}"])
+    ws_desc.append(["类型", "字段/标签", "含义", "生成方式/标签类型", "触发条件/维护方式"])
+    for row in desc_rows:
+        ws_desc.append(row)
+    ws_desc.freeze_panes = "A2"
+    ws_desc.auto_filter.ref = f"A1:E{ws_desc.max_row}"
+    desc_table = Table(displayName="FieldDescriptionTable", ref=ws_desc.auto_filter.ref)
+    desc_table.tableStyleInfo = TableStyleInfo(name="TableStyleMedium4", showFirstColumn=False, showLastColumn=False, showRowStripes=True, showColumnStripes=False)
+    ws_desc.add_table(desc_table)
+    for cell in ws_desc[1]:
+        cell.fill = fills["header"]
+        cell.font = Font(color="FFFFFF", bold=True)
+        cell.border = border
+    for row in ws_desc.iter_rows(min_row=2):
+        for cell in row:
+            cell.border = border
+            cell.alignment = Alignment(vertical="top", wrap_text=True)
+        if row[0].value == "标签":
+            row[0].fill = fills["yellow"]
+    set_widths(ws_desc, 12, 42)
+
+    wb.save(OUTPUT_XLSX)
+    return OUTPUT_XLSX
+
 # ======================== 主流程 ========================
 def main():
     t0 = time.time()
@@ -1804,6 +2180,10 @@ def main():
     existing_cols = [c for c in save_cols if c in all_selected.columns]
     all_selected[existing_cols].to_csv(OUTPUT_CSV, index=False, encoding="utf-8-sig")
     print(f"\n[CSV] 结果保存至 {OUTPUT_CSV}  ({len(all_selected)} 只)")
+
+    # 16b. 生成Excel看板
+    excel_path = export_excel_dashboard(all_selected, stats)
+    print(f"[XLSX] 看板保存至 {excel_path}")
 
     # 17. 生成HTML
     html = generate_html_report(assassin, satellite, core, candidate_pool, mkt, zt_perf, zha_ban,

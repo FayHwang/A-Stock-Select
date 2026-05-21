@@ -13,7 +13,7 @@ pip install tdxpy requests pandas
 python stock_selector.py
 ```
 
-运行完毕后在同一目录生成 `选股结果_YYYY-MM-DD.csv`，同时在控制台打印 Top 30 列表。
+运行完毕后在同一目录生成 `选股结果_YYYY-MM-DD.csv`、`选股报告_YYYY-MM-DD.html` 和 `选股看板_YYYY-MM-DD.xlsx`，同时在控制台打印仓位汇总。
 
 ---
 
@@ -232,6 +232,16 @@ tdxpy TCP 多线程   → 个股日K 90根：MA5/10/20/60、MACD、RSI、量比�
 - 所有评分、策略、仓位、候选层级、风险标签都可以点击查看解释。解释包含触发原因、指标条件、策略逻辑、仓位影响和标签类型。
 - 候选池表格会展示候选层级、建议仓位类型、综合评分、触发策略和风险标签。
 
+## Excel看板说明
+
+`选股看板_YYYY-MM-DD.xlsx` 包含三个 Sheet：
+
+- `选股总览`：今日候选股总数、三仓数量、观察池、风险剔除、综合评分前10、风险最高前10、策略标签频次和主线板块分布。
+- `候选池明细`：保留候选股核心字段，并增加买点类型、止损位、操作建议、风险提示等阅读字段。
+- `字段说明`：解释字段含义、标签触发原因、三仓区别、综合评分算法，以及哪些字段自动生成、哪些需要人工维护。
+
+Excel 输出包含冻结表头、自动筛选、自动列宽、综合评分数据条、仓位底色、风险标红、85分以上突出显示和60分以下灰色显示。
+
 ---
 
 ## 使用建议
@@ -281,7 +291,7 @@ BARS_N      = 90     # K线根数（≥62支持MA60）
 ## 依赖
 
 ```
-pip install tdxpy requests pandas numpy akshare
+pip install tdxpy requests pandas numpy akshare openpyxl
 ```
 
 Python 版本：3.10+（使用了 `list[tuple[str, int]]` 类型注解语法）
