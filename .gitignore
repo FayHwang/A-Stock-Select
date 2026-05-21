@@ -13,6 +13,7 @@ data/raw/
 选股报告_*.html
 选股结果_*.csv
 选股看板_*.xlsx
+~$*.xlsx
 vendor/UZI-Skill/
 .codex-backups/
 

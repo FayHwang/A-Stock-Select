@@ -1,0 +1,109 @@
+生成时间：2026-05-22 02:09:43
+候选股数量：95
+候选池文件：C:\Users\LG-NB\Desktop\stocks\选股结果_2026-05-22.csv
+
+已接入字段：
+symbol、name、close、turnover、turnover_rate、pct_chg、ma20、ma60、macd、rsi、rps、revenue_growth、deducted_profit_growth、roe、shareholder_count_change、dragon_tiger、institution_buy_sell、reduction_risk、index_value、market_turnover、up_count、down_count、limit_up_count、limit_down_count
+
+部分接入字段：
+industry、sector
+
+缺失字段：
+list_date、volume、ma5、gross_margin_change、net_margin_change、operating_cashflow_to_profit、accounts_receivable_growth、inventory_growth、debt_to_asset、goodwill_risk、chip_concentration、pledge_ratio、index_pct_chg、etf_flow、margin_balance、southbound_flow、main_theme、secondary_theme、emotion、highest_board、announcement、order_event、policy_event、price_increase、capacity_release、inquiry_letter、reduction_announcement
+
+每个字段覆盖率：
+- 基础信息 / symbol: 100.0%
+- 基础信息 / name: 100.0%
+- 基础信息 / industry: 24.2%
+- 基础信息 / sector: 24.2%
+- 基础信息 / list_date: 0.0%
+- 行情技术 / close: 100.0%
+- 行情技术 / turnover: 100.0%
+- 行情技术 / volume: 0.0%
+- 行情技术 / turnover_rate: 100.0%
+- 行情技术 / pct_chg: 100.0%
+- 行情技术 / ma5: 0.0%
+- 行情技术 / ma20: 98.9%
+- 行情技术 / ma60: 98.9%
+- 行情技术 / macd: 100.0%
+- 行情技术 / rsi: 100.0%
+- 行情技术 / rps: 100.0%
+- 财务成长 / revenue_growth: 97.9%
+- 财务成长 / deducted_profit_growth: 97.9%
+- 财务成长 / roe: 97.9%
+- 财务成长 / gross_margin_change: 0.0%
+- 财务成长 / net_margin_change: 0.0%
+- 财务质量 / operating_cashflow_to_profit: 0.0%
+- 财务质量 / accounts_receivable_growth: 0.0%
+- 财务质量 / inventory_growth: 0.0%
+- 财务质量 / debt_to_asset: 0.0%
+- 财务质量 / goodwill_risk: 0.0%
+- 筹码风险 / shareholder_count_change: 100.0%
+- 筹码风险 / chip_concentration: 0.0%
+- 筹码风险 / dragon_tiger: 100.0%
+- 筹码风险 / institution_buy_sell: 100.0%
+- 筹码风险 / pledge_ratio: 0.0%
+- 筹码风险 / reduction_risk: 100.0%
+- 市场复盘 / index_value: 100.0%
+- 市场复盘 / index_pct_chg: 0.0%
+- 市场复盘 / market_turnover: 100.0%
+- 市场复盘 / up_count: 100.0%
+- 市场复盘 / down_count: 100.0%
+- 市场复盘 / limit_up_count: 100.0%
+- 市场复盘 / limit_down_count: 100.0%
+- 市场复盘 / etf_flow: 0.0%
+- 市场复盘 / margin_balance: 0.0%
+- 市场复盘 / southbound_flow: 0.0%
+- 市场复盘 / main_theme: 0.0%
+- 市场复盘 / secondary_theme: 0.0%
+- 市场复盘 / emotion: 0.0%
+- 市场复盘 / highest_board: 0.0%
+- 事件催化 / announcement: 0.0%
+- 事件催化 / order_event: 0.0%
+- 事件催化 / policy_event: 0.0%
+- 事件催化 / price_increase: 0.0%
+- 事件催化 / capacity_release: 0.0%
+- 事件催化 / inquiry_letter: 0.0%
+- 事件催化 / reduction_announcement: 0.0%
+
+每个评分维度的数据完整率：
+- 产业空间评分: 12.1%
+- 公司唯一性评分: 24.5%
+- 业绩验证评分: 65.3%
+- 筹码位置评分: 50.0%
+- 可拿住程度评分: 99.6%
+
+评分维度受影响字段：
+- 产业空间评分: main_theme、policy_event
+- 公司唯一性评分: gross_margin_change、net_margin_change、debt_to_asset
+- 业绩验证评分: operating_cashflow_to_profit
+- 筹码位置评分: chip_concentration、pledge_ratio
+- 可拿住程度评分: 无
+
+因缺失导致保守中性分字段：
+chip_concentration、debt_to_asset、gross_margin_change、main_theme、net_margin_change、operating_cashflow_to_profit、pledge_ratio、policy_event
+
+因缺数据暂停自动触发的标签：
+现金流健康、现金流背离、毛利率改善、毛利率承压、财报疑点、商誉风险、减持风险、庄股嫌疑、杀猪盘嫌疑、政策催化、订单催化、产能释放、涨价催化
+
+Tushare状态：
+Tushare未配置，以下字段无法自动补齐：行业、财务指标、资产负债表、现金流量表、股东人数、质押、部分公告事件。
+Tushare相关缺失字段：
+accounts_receivable_growth、announcement、capacity_release、debt_to_asset、goodwill_risk、gross_margin_change、inquiry_letter、inventory_growth、list_date、net_margin_change、operating_cashflow_to_profit、order_event、pledge_ratio、policy_event、price_increase、reduction_announcement
+
+字段映射问题：
+未发现明显字段映射错误。
+
+本地缓存/产物问题：
+未发现明显本地缓存缺失。
+
+推荐优先接入的数据源：
+- Tushare fina_indicator：补齐毛利率变化、净利率变化、ROE等财务指标。
+- Tushare balancesheet：补齐应收、存货、资产负债率、商誉风险。
+- Tushare cashflow：补齐经营现金流/净利润和自由现金流。
+- Tushare stock_basic 或 akshare 行业：补齐行业、板块、上市日期。
+- 巨潮资讯/交易所公告：补齐减持、问询、订单、产能、政策催化。
+- 东方财富/龙虎榜/股东户数：补齐筹码与事件风险。
+
+当前结论：
+缺数据不等于差；缺失字段应进入待确认和保守中性分，不应直接触发风险标签。

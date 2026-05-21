@@ -159,6 +159,23 @@ def load_tag_definitions():
 
 TAG_EXPLANATIONS = load_tag_definitions()
 
+TAG_TYPE_STYLES = {
+    "技术信号": ("#E8F3FF", "#2563EB"),
+    "成长信号": ("#EAFBF1", "#16A34A"),
+    "质量信号": ("#E6FFFB", "#0891B2"),
+    "估值信号": ("#F3E8FF", "#7C3AED"),
+    "价值信号": ("#F3E8FF", "#7C3AED"),
+    "催化信号": ("#FFF4E6", "#EA580C"),
+    "风险信号": ("#FFECEC", "#DC2626"),
+    "数据审计": ("#F1F5F9", "#475569"),
+}
+
+
+def _tag_type_style(label):
+    info = TAG_EXPLANATIONS.get(str(label or "").strip(), {})
+    bg, fg = TAG_TYPE_STYLES.get(info.get("type", ""), ("#EEF2F7", "#334155"))
+    return f"background:{bg};color:{fg};border:1px solid {fg}33;"
+
 # ======================== 股票代码（tdxpy TCP） ========================
 SZ_PREFIX = ("000","001","002","003","300","301")
 SH_PREFIX = ("600","601","603","605","688")
@@ -1169,6 +1186,8 @@ def _tag_button(label, cls="tag-chip", context="", text=None, style=""):
     data_tag = escape(label, quote=True)
     data_context = escape(str(context or ""), quote=True)
     title = escape(f"点击查看「{label}」解释", quote=True)
+    if not style and label in TAG_EXPLANATIONS:
+        style = _tag_type_style(label)
     style_attr = f' style="{style}"' if style else ""
     return (f'<button type="button" class="{cls}" data-tag="{data_tag}" '
             f'data-context="{data_context}" title="{title}"{style_attr}>{escape(str(text or label))}</button>')
@@ -1240,6 +1259,8 @@ def _suggested_position_for_level(level):
         "短线趋势股": "刺客仓",
         "趋势成长股": "卫星仓",
         "核心成长股": "核心仓",
+        "备选观察": "额外候选池",
+        "普通观察": "观察",
         "观察": "观察",
         "剔除": "风险剔除",
     }.get(level, "观察")
@@ -1260,8 +1281,10 @@ def infer_candidate_level(row):
         return "趋势成长股"
     if 5 <= turnover <= 20 and vol > 1.5 and amount > 2:
         return "短线趋势股"
+    if _f(row.get("综合评分",0)) >= 60:
+        return "备选观察"
     if _f(row.get("综合评分",0)) >= 45:
-        return "观察"
+        return "普通观察"
     return "剔除"
 
 def load_review_panel():
@@ -1272,9 +1295,10 @@ def load_review_panel():
         with open(REVIEW_PANEL_FILE, "r", encoding="utf-8") as f:
             data = json.load(f)
         panel = {field: str(data.get(field, "") or "").strip() for field in fields}
-        if not any(panel.values()):
+        if not any(v and v != "—" for v in panel.values()):
             return panel, "未接入复盘数据源，当前为手动录入占位"
-        return panel, ""
+        auto_count = sum(1 for v in panel.values() if v and v != "—")
+        return panel, f"复盘数据源：自动/本地字段 {auto_count} 个，待手动字段 {len(fields) - auto_count} 个；空字段统一显示 —"
     except Exception as e:
         return {field: "" for field in fields}, f"复盘数据源读取失败：{e}"
 
@@ -1326,8 +1350,8 @@ def _system_header_html(stats, mkt, candidate_total):
 
 def _candidate_detail_table_html(df):
     if df is None or df.empty:
-        return '<div class="watch-section"><h3>候选池明细</h3><p>今日无候选池股票</p></div>'
-    headers = ["股票", "行业", "候选层级", "建议仓位", "综合评分", "排名", "策略标签", "风险标签", "数据完整率", "低分原因", "操作建议"]
+        return '<div class="watch-section"><h3>股票明细</h3><p>今日无候选股票</p></div>'
+    headers = ["股票", "建议仓位", "候选层级", "综合评分", "行业", "策略标签", "风险标签", "低分原因", "数据完整率", "操作建议"]
     rows = []
     for _, r in df.iterrows():
         strategy = strategy_tags_html(r)
@@ -1335,22 +1359,22 @@ def _candidate_detail_table_html(df):
         rows.append(
             "<tr>"
             f"<td>{_stock_identity_html(r)}</td>"
-            f"<td>{escape(str(_sector_text(r)))}<br><span class='muted'>来源：{escape(str(r.get('industry_source','')))}</span></td>"
-            f"<td>{escape(str(r.get('candidate_level', r.get('候选层级',''))))}</td>"
             f"<td>{escape(str(r.get('position_type', r.get('建议仓位类型',''))))}</td>"
+            f"<td>{escape(str(r.get('candidate_level', r.get('候选层级',''))))}</td>"
             f"<td data-sort-value='{_f(r.get('final_score', r.get('综合评分',0))):.2f}'>{_f(r.get('final_score', r.get('综合评分',0))):.1f}</td>"
-            f"<td data-sort-value='{int(_f(r.get('score_rank',0)))}'>{int(_f(r.get('score_rank',0)))}</td>"
+            f"<td>{escape(str(_sector_text(r)))}<br><span class='muted'>来源：{escape(str(r.get('industry_source','')))}</span></td>"
             f"<td>{strategy}</td>"
             f"<td>{risk}</td>"
-            f"<td data-sort-value='{_f(r.get('data_completeness',0)):.2f}'>{_f(r.get('data_completeness',0)):.1f}%</td>"
             f"<td>{escape(str(r.get('low_score_reason','')))}</td>"
+            f"<td data-sort-value='{_f(r.get('data_completeness',0)):.2f}'>{_f(r.get('data_completeness',0)):.1f}%</td>"
             f"<td>{escape(str(r.get('操作建议', infer_action_advice(r))))}</td>"
             "</tr>"
         )
     head = "".join(f"<th>{h}</th>" for h in headers)
     return f"""
   <div class="watch-section">
-    <h3>候选池明细</h3>
+    <h3>股票明细</h3>
+    <p class="source-note">额外候选池：不属于核心仓、卫星仓、刺客仓，但综合评分、数据完整率或策略信号仍值得继续观察的10只备选标的。</p>
     <table class="sortable-table">
       <thead><tr>{head}</tr></thead>
       <tbody>{''.join(rows)}</tbody>
@@ -1360,64 +1384,17 @@ def _candidate_detail_table_html(df):
 
 def _stats_html(stats):
     stats = stats or {}
-    top_tags = stats.get("top_strategy_tags") or []
-    tag_html = "".join(_tag_button(tag, "tag-chip strategy-badge", context=f"今日触发{count}次", text=f"{tag} {count}") for tag, count in top_tags[:10])
-    if not tag_html:
-        tag_html = '<span class="muted">今日没有明确策略标签触发</span>'
-    top_rows = ""
-    for item in stats.get("top_score_stocks", [])[:10]:
-        name = escape(str(item.get("名称","")))
-        code = escape(str(item.get("代码","")).zfill(6))
-        score = _f(item.get("综合评分", 0))
-        close = _f(item.get("收盘价", item.get("现价", 0)), 0)
-        close_text = f"｜收盘价：{close:.2f}元" if close > 0 else "｜收盘价：待更新"
-        top_rows += f"<li>{name} {code}{close_text}<span>{score:.1f}</span></li>"
-    if not top_rows:
-        top_rows = "<li>暂无数据<span>-</span></li>"
-    risk_rows = ""
-    for item in stats.get("high_risk_stocks", [])[:10]:
-        risk_rows += f"<li>{escape(str(item.get('名称','')))} {escape(str(item.get('代码','')).zfill(6))}<span>{escape(str(item.get('风险标签','')))}</span></li>"
-    if not risk_rows:
-        risk_rows = "<li>暂无高风险标签<span>-</span></li>"
-    missing_rows = ""
-    for item in stats.get("data_missing_top", [])[:10]:
-        missing_rows += f"<li>{escape(str(item.get('名称','')))} {escape(str(item.get('代码','')).zfill(6))}<span>{_f(item.get('data_completeness',0)):.1f}%</span></li>"
-    if not missing_rows:
-        missing_rows = "<li>暂无数据<span>-</span></li>"
-    dim_html = "".join(f"<span class='audit-pill'>{escape(k)} {v:.1f}%</span>" for k, v in (stats.get("dimension_completeness") or {}).items())
     return f"""
   <div class="stats-panel">
     <div class="stats-title">候选池分层统计区</div>
     <div class="stats-grid">
-      <div class="stat-card"><span>刺客仓候选</span><strong>{int(stats.get('assassin_candidates', 0))}</strong></div>
-      <div class="stat-card"><span>卫星仓候选</span><strong>{int(stats.get('satellite_candidates', 0))}</strong></div>
-      <div class="stat-card"><span>核心仓候选</span><strong>{int(stats.get('core_candidates', 0))}</strong></div>
+      <div class="stat-card"><span>股票总数</span><strong>{int(stats.get('total_count', 0))}</strong></div>
+      <div class="stat-card"><span>核心仓</span><strong>{int(stats.get('core_candidates', 0))}</strong></div>
+      <div class="stat-card"><span>卫星仓</span><strong>{int(stats.get('satellite_candidates', 0))}</strong></div>
+      <div class="stat-card"><span>刺客仓</span><strong>{int(stats.get('assassin_candidates', 0))}</strong></div>
+      <div class="stat-card"><span>额外候选池</span><strong>{int(stats.get('extra_candidates', 0))}</strong></div>
       <div class="stat-card"><span>观察池</span><strong>{int(stats.get('observation_count', 0))}</strong></div>
       <div class="stat-card risk"><span>风险剔除</span><strong>{int(stats.get('risk_removed', 0))}</strong></div>
-      <div class="stat-card risk"><span>高风险股票</span><strong>{int(stats.get('high_risk_count', 0))}</strong></div>
-    </div>
-    <div class="stats-detail">
-      <div>
-        <h4>今日触发最多的策略标签</h4>
-        <div class="tag-row">{tag_html}</div>
-      </div>
-      <div>
-        <h4>综合评分Top 10</h4>
-        <ol class="top-score-list">{top_rows}</ol>
-      </div>
-      <div>
-        <h4>高风险Top 10</h4>
-        <ol class="top-score-list risk-list">{risk_rows}</ol>
-      </div>
-      <div>
-        <h4>数据缺失最多Top 10</h4>
-        <ol class="top-score-list">{missing_rows}</ol>
-      </div>
-      <div class="audit-summary">
-        <h4>数据完整性审计</h4>
-        <p>平均完整率：{_f(stats.get('avg_data_completeness',0)):.1f}%</p>
-        <div class="audit-row">{dim_html}</div>
-      </div>
     </div>
   </div>"""
 
@@ -1515,7 +1492,7 @@ def generate_html_report(assassin, satellite, core, candidate_pool, mkt, zt_perf
             <div class="stock-sector">行业: {escape(str(sector))}{holder_html}
               {f'<span style="color:#e67e22;font-size:0.8em;"> ⚠解禁{lockup:.0f}%</span>' if lockup>10 else ''}
             </div>
-            <div class="stock-mainline">候选层级：{escape(str(level))}｜建议仓位：{escape(str(suggested))}｜综合评分：{score:.1f}</div>
+            <div class="stock-mainline">行业：{escape(str(sector))}｜建议仓位：{escape(str(suggested))}｜候选层级：{escape(str(level))}｜综合评分：{score:.1f}</div>
             <div class="ratings">
                 {tema_html}
                 {strategy_tags_html(row)}
@@ -1575,7 +1552,7 @@ body {{ font-family: 'Segoe UI', Roboto, sans-serif; background: #f5f7fa; margin
 .source-note, .muted {{ color: #7f8c8d; font-size: 0.82em; }}
 .wide-review {{ min-width: 1100px; }}
 .review-guide {{ overflow-x: auto; }}
-.stats-grid {{ display: grid; grid-template-columns: repeat(6, minmax(120px, 1fr)); gap: 10px; }}
+.stats-grid {{ display: grid; grid-template-columns: repeat(7, minmax(110px, 1fr)); gap: 10px; }}
 .stat-card {{ border: 1px solid #e8edf1; border-radius: 8px; padding: 10px; background: #fbfcfd; }}
 .stat-card span {{ display: block; color: #6b7b88; font-size: 0.82em; }}
 .stat-card strong {{ display: block; color: #2c3e50; font-size: 1.6em; margin-top: 4px; }}
@@ -1604,7 +1581,7 @@ body {{ font-family: 'Segoe UI', Roboto, sans-serif; background: #f5f7fa; margin
 .stock-sector {{ font-size: 0.85em; color: #7f8c8d; }}
 .stock-mainline {{ font-size: 0.85em; color: #34495e; margin-top: 5px; }}
 .ratings {{ margin: 8px 0; display: flex; gap: 6px; flex-wrap: wrap; }}
-.tag-chip {{ border: 0; cursor: pointer; color: white; padding: 3px 8px; border-radius: 4px; font-size: 0.78em; line-height: 1.45; font-family: inherit; }}
+.tag-chip {{ border: 1px solid transparent; cursor: pointer; color: #334155; padding: 3px 8px; border-radius: 4px; font-size: 0.78em; line-height: 1.45; font-family: inherit; background: #eef2f7; }}
 .tag-chip:hover {{ filter: brightness(0.95); transform: translateY(-1px); }}
 .rating-badge {{ background: #7f8c8d; }}
 .phase-tag {{ background: #6c7a89; }}
@@ -1852,20 +1829,20 @@ def select_exclusive_positions(df):
     selected_codes = set(pd.concat([core, satellite, assassin], ignore_index=True)["代码"].astype(str))
     candidate_pool = (d[(d["综合评分"] >= 45) & ~d["代码"].isin(selected_codes)]
                       .sort_values("综合评分", ascending=False)
-                      .head(10)
+                      .head(80)
                       .copy())
-    candidate_pool["仓位类型"] = "候选池"
-    candidate_pool["候选层级"] = candidate_pool.apply(infer_candidate_level, axis=1)
-    candidate_pool["建议仓位类型"] = candidate_pool["候选层级"].map(_suggested_position_for_level)
+    candidate_pool["仓位类型"] = "观察"
+    candidate_pool["候选层级"] = "普通观察"
+    candidate_pool["建议仓位类型"] = "观察"
     return assassin, satellite, core, candidate_pool
 
 
-POSITION_SORT_ORDER = {"核心仓": 0, "卫星仓": 1, "刺客仓": 2, "观察": 3, "风险剔除": 4, "剔除": 4, "候选池": 3}
+POSITION_SORT_ORDER = {"核心仓": 0, "卫星仓": 1, "刺客仓": 2, "额外候选池": 3, "观察": 4, "风险剔除": 5, "剔除": 5}
 
 
 def normalize_position_type(value, level=""):
     text = str(value or "").strip()
-    if text in ("核心仓", "卫星仓", "刺客仓", "观察", "风险剔除"):
+    if text in ("核心仓", "卫星仓", "刺客仓", "额外候选池", "观察", "风险剔除"):
         return text
     if text == "剔除":
         return "风险剔除"
@@ -1948,6 +1925,18 @@ def _tag_explanation_text(tags):
     return " | ".join(parts)
 
 
+def _risk_label_count(value):
+    return len(_split_labels(value))
+
+
+SEVERE_RISK_TAGS = {"杀猪盘嫌疑", "庄股嫌疑", "筹码危险", "放量派发", "流动性陷阱", "财报疑点", "减持风险", "商誉风险", "估值透支"}
+
+
+def _has_severe_risk(row):
+    risks = set(_split_labels(row.get("风险标签", "")))
+    return bool(risks & SEVERE_RISK_TAGS)
+
+
 def enrich_factor_tag_fields(df):
     out = df.copy()
     if out.empty:
@@ -1973,7 +1962,7 @@ def finalize_candidate_output(df):
     out["代码"] = out["代码"].astype(str).str.zfill(6)
     if "候选层级" not in out.columns:
         out["候选层级"] = out.apply(infer_candidate_level, axis=1)
-    out["candidate_level"] = out["候选层级"].replace({"": "观察"}).fillna("观察")
+    out["candidate_level"] = out["候选层级"].replace({"": "普通观察", "观察": "普通观察"}).fillna("普通观察")
     if "建议仓位类型" not in out.columns:
         out["建议仓位类型"] = out["candidate_level"].map(_suggested_position_for_level)
     out["position_type"] = out.apply(lambda r: normalize_position_type(r.get("建议仓位类型", r.get("仓位类型", "")), r.get("candidate_level", "")), axis=1)
@@ -1981,8 +1970,8 @@ def finalize_candidate_output(df):
     out["final_score"] = out.apply(_final_score_value, axis=1)
     out["综合评分"] = out["final_score"]
     out["成交额亿"] = pd.to_numeric(out.get("成交额亿", 0), errors="coerce").fillna(0)
-    out["_position_order"] = out["position_type"].map(lambda x: POSITION_SORT_ORDER.get(x, 9))
-    out = out.sort_values(["final_score", "_position_order", "成交额亿"], ascending=[False, True, False]).reset_index(drop=True)
+    rank_order = out["position_type"].map(lambda x: POSITION_SORT_ORDER.get(x, 9))
+    out = out.assign(_rank_order=rank_order).sort_values(["final_score", "_rank_order", "成交额亿"], ascending=[False, True, False]).reset_index(drop=True)
     out["score_rank"] = np.arange(1, len(out) + 1)
 
     missing_values, completeness_values, dimension_values = [], [], []
@@ -2006,6 +1995,44 @@ def finalize_candidate_output(df):
     out["score_reason"] = out.apply(_score_reason, axis=1)
     out["low_score_reason"] = out.apply(_low_score_reason, axis=1)
     out["tag_explanations"] = out.apply(lambda r: _tag_explanation_text(_split_labels(r.get("策略标签", "")) + _split_labels(r.get("风险标签", ""))), axis=1)
+    out["_position_order"] = out["position_type"].map(lambda x: POSITION_SORT_ORDER.get(x, 9))
+    out = out.sort_values(["_position_order", "final_score", "成交额亿"], ascending=[True, False, False]).reset_index(drop=True)
+    return out.drop(columns=["_position_order", "_rank_order"], errors="ignore")
+
+
+def apply_extra_candidate_pool_rules(df):
+    out = df.copy()
+    if out.empty:
+        return out
+    core_positions = {"核心仓", "卫星仓", "刺客仓"}
+    base_mask = ~out["position_type"].isin(core_positions)
+    out.loc[base_mask, "position_type"] = "观察"
+    out.loc[base_mask, "candidate_level"] = "普通观察"
+    out.loc[base_mask, "候选层级"] = "普通观察"
+    out.loc[base_mask, "建议仓位类型"] = "观察"
+
+    risk_counts = out.apply(lambda r: _risk_label_count(r.get("风险标签", "")), axis=1)
+    eligible = (
+        base_mask
+        & (pd.to_numeric(out["final_score"], errors="coerce").fillna(0) >= 60)
+        & (pd.to_numeric(out["data_completeness"], errors="coerce").fillna(0) >= 30)
+        & out["策略标签"].fillna("").astype(str).str.strip().ne("")
+        & ~out.apply(_has_severe_risk, axis=1)
+    )
+    extra_codes = (
+        out[eligible].assign(_risk_count=risk_counts[eligible])
+        .sort_values(["final_score", "data_completeness", "成交额亿", "_risk_count"], ascending=[False, False, False, True])
+        .head(10)["代码"]
+        .astype(str)
+        .tolist()
+    )
+    extra_mask = out["代码"].astype(str).isin(extra_codes)
+    out.loc[extra_mask, "position_type"] = "额外候选池"
+    out.loc[extra_mask, "candidate_level"] = "备选观察"
+    out.loc[extra_mask, "候选层级"] = "备选观察"
+    out.loc[extra_mask, "建议仓位类型"] = "额外候选池"
+    out["_position_order"] = out["position_type"].map(lambda x: POSITION_SORT_ORDER.get(x, 9))
+    out = out.sort_values(["_position_order", "final_score", "成交额亿"], ascending=[True, False, False]).reset_index(drop=True)
     return out.drop(columns=["_position_order"], errors="ignore")
 
 
@@ -2073,11 +2100,14 @@ def build_candidate_stats(df, risk_removed=0):
         except Exception:
             pass
     dimension_summary = {k: round(float(np.mean(v)), 1) for k, v in dimension_summary.items() if v}
+    position_series = d.get("position_type", d.get("建议仓位类型", pd.Series("", index=d.index)))
     return {
-        "assassin_candidates": int((d.get("position_type", d.get("建议仓位类型", "")) == "刺客仓").sum()) if "position_type" in d.columns else int(assassin_mask.sum()),
-        "satellite_candidates": int((d.get("position_type", d.get("建议仓位类型", "")) == "卫星仓").sum()) if "position_type" in d.columns else int(satellite_mask.sum()),
-        "core_candidates": int((d.get("position_type", d.get("建议仓位类型", "")) == "核心仓").sum()) if "position_type" in d.columns else int(core_mask.sum()),
-        "observation_count": int((d.get("position_type", d.get("建议仓位类型", "")) == "观察").sum()) if "position_type" in d.columns else int(observation_mask.sum()),
+        "total_count": int(len(d)),
+        "assassin_candidates": int((position_series == "刺客仓").sum()) if "position_type" in d.columns else int(assassin_mask.sum()),
+        "satellite_candidates": int((position_series == "卫星仓").sum()) if "position_type" in d.columns else int(satellite_mask.sum()),
+        "core_candidates": int((position_series == "核心仓").sum()) if "position_type" in d.columns else int(core_mask.sum()),
+        "extra_candidates": int((position_series == "额外候选池").sum()),
+        "observation_count": int((position_series == "观察").sum()) if "position_type" in d.columns else int(observation_mask.sum()),
         "risk_removed": int(risk_removed),
         "top_strategy_tags": top_tags,
         "high_risk_count": int(high_risk_count),
@@ -2098,6 +2128,11 @@ def attach_display_fields(df, industry_map):
         if isinstance(info, dict):
             return info.get("industry") or "行业待补充"
         return info or "行业待补充"
+    def _sector(c):
+        info = industry_map.get(str(c).zfill(6), {})
+        if isinstance(info, dict):
+            return info.get("sector") or ""
+        return ""
     def _industry_source(c):
         info = industry_map.get(str(c).zfill(6), {})
         if isinstance(info, dict):
@@ -2105,6 +2140,7 @@ def attach_display_fields(df, industry_map):
         return "legacy_map" if info else "missing"
     out["industry"] = out["代码"].map(_industry).fillna("行业待补充")
     out["行业"] = out["industry"]
+    out["sector"] = out["代码"].map(_sector).fillna("")
     out["industry_source"] = out["代码"].map(_industry_source).fillna("missing")
     out["收盘价"] = pd.to_numeric(out.get("收盘价", out.get("现价", 0)), errors="coerce").fillna(0)
     if "现价" in out.columns:
@@ -2769,6 +2805,12 @@ def main():
     for z in zt_pool:
         if z.get("板块"):
             zt_sector_counts[str(z.get("板块"))[:2]] += 1
+    try:
+        from review_data_provider import build_review_panel
+        _, review_status = build_review_panel(base_df=df, market_env=mkt, zt_pool=zt_pool, write=True)
+        print(f"  [REVIEW] 复盘字段自动抓取 {len(review_status.get('auto_fields', []))} 个，仍需手动 {len(review_status.get('manual_fields', []))} 个")
+    except Exception as e:
+        print(f"  [WARN] 复盘数据生成失败，继续使用现有review_panel.json: {e}")
 
     # 6. 初步成长性得分（全量进入趋势计算）
     print("[CALC] 计算初步成长性得分...")
@@ -2894,6 +2936,7 @@ def main():
     all_selected = pd.concat([assassin, satellite, core, candidate_pool], ignore_index=True).drop_duplicates(subset="代码")
     all_selected = enrich_factor_tag_fields(all_selected)
     all_selected = finalize_candidate_output(all_selected)
+    all_selected = apply_extra_candidate_pool_rules(all_selected)
     all_selected["操作建议"] = all_selected.apply(infer_action_advice, axis=1)
     stats = build_candidate_stats(all_selected, risk_removed=hard_removed + lockup_removed)
     stats["updated_at"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -2901,13 +2944,13 @@ def main():
     assassin = all_selected[all_selected["position_type"] == "刺客仓"].copy()
     satellite = all_selected[all_selected["position_type"] == "卫星仓"].copy()
     core = all_selected[all_selected["position_type"] == "核心仓"].copy()
-    candidate_pool = all_selected[~all_selected["position_type"].isin(["刺客仓", "卫星仓", "核心仓"])].copy()
+    candidate_pool = all_selected[all_selected["position_type"] == "额外候选池"].copy()
 
     # 16. 保存CSV
-    save_cols = ["代码","名称","收盘价","industry","行业","现价","涨跌幅%","市盈率","市净率","总市值亿","流通市值亿",
-                 "换手率%","营收同比%","扣非净利润增速%","ROE%","每股收益",
+    save_cols = ["代码","名称","收盘价","industry","行业","sector","现价","涨跌幅%","市盈率","市净率","总市值亿","流通市值亿",
+                 "成交额亿","换手率%","营收同比%","扣非净利润增速%","ROE%","每股收益",
                  "五维评分","综合评分","final_score","score_rank","策略信号","策略标签","策略加分","趋势强度得分","筹码位置得分","MA20状态","MACD状态",
-                 "RSI14","量比_K","近20日涨幅%","20日主力净流入万","5日主力净流入万",
+                 "RSI14","量比_K","ma20","ma60","_rps_pct","近20日涨幅%","20日主力净流入万","5日主力净流入万",
                  "题材标签","近30日上榜次数","近5日机构净买入万","股东户数环比%","未来30日解禁%",
                  "短线综合评分","量能阶段","candidate_level","position_type","候选层级","建议仓位类型","仓位类型","风险标签","防坑标签",
                  "score_reason","low_score_reason","missing_fields","data_completeness","auto_score_fields","manual_score_fields",
@@ -2917,8 +2960,11 @@ def main():
     print(f"\n[CSV] 结果保存至 {OUTPUT_CSV}  ({len(all_selected)} 只)")
 
     # 16b. 生成Excel看板
-    excel_path = export_excel_dashboard(all_selected, stats)
-    print(f"[XLSX] 看板保存至 {excel_path}")
+    try:
+        excel_path = export_excel_dashboard(all_selected, stats)
+        print(f"[XLSX] 看板保存至 {excel_path}")
+    except PermissionError as e:
+        print(f"[WARN] Excel文件可能正被占用，本次跳过Excel写入: {e}")
 
     # 17. 生成HTML
     html = generate_html_report(assassin, satellite, core, candidate_pool, mkt, zt_perf, zha_ban,
@@ -2938,7 +2984,7 @@ def main():
     print(f"  刺客仓  {len(assassin):3d} 只")
     print(f"  卫星仓  {len(satellite):3d} 只")
     print(f"  核心仓  {len(core):3d} 只")
-    print(f"  候选池  {len(candidate_pool):3d} 只")
+    print(f"  额外候选池  {len(candidate_pool):3d} 只")
     print(f"\n[TIME] 总耗时 {elapsed:.0f} 秒")
 
 if __name__ == "__main__":

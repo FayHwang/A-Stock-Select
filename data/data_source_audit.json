@@ -1,0 +1,597 @@
+{
+  "generated_at": "2026-05-22 02:09:43",
+  "candidate_file": "C:\\Users\\LG-NB\\Desktop\\stocks\\选股结果_2026-05-22.csv",
+  "candidate_count": 95,
+  "connected_fields": [
+    "symbol",
+    "name",
+    "close",
+    "turnover",
+    "turnover_rate",
+    "pct_chg",
+    "ma20",
+    "ma60",
+    "macd",
+    "rsi",
+    "rps",
+    "revenue_growth",
+    "deducted_profit_growth",
+    "roe",
+    "shareholder_count_change",
+    "dragon_tiger",
+    "institution_buy_sell",
+    "reduction_risk",
+    "index_value",
+    "market_turnover",
+    "up_count",
+    "down_count",
+    "limit_up_count",
+    "limit_down_count"
+  ],
+  "partial_fields": [
+    "industry",
+    "sector"
+  ],
+  "missing_fields": [
+    "list_date",
+    "volume",
+    "ma5",
+    "gross_margin_change",
+    "net_margin_change",
+    "operating_cashflow_to_profit",
+    "accounts_receivable_growth",
+    "inventory_growth",
+    "debt_to_asset",
+    "goodwill_risk",
+    "chip_concentration",
+    "pledge_ratio",
+    "index_pct_chg",
+    "etf_flow",
+    "margin_balance",
+    "southbound_flow",
+    "main_theme",
+    "secondary_theme",
+    "emotion",
+    "highest_board",
+    "announcement",
+    "order_event",
+    "policy_event",
+    "price_increase",
+    "capacity_release",
+    "inquiry_letter",
+    "reduction_announcement"
+  ],
+  "field_coverage": {
+    "symbol": {
+      "label": "symbol",
+      "group": "基础信息",
+      "coverage": 100.0,
+      "columns": [
+        "代码",
+        "symbol"
+      ]
+    },
+    "name": {
+      "label": "name",
+      "group": "基础信息",
+      "coverage": 100.0,
+      "columns": [
+        "名称",
+        "name"
+      ]
+    },
+    "industry": {
+      "label": "industry",
+      "group": "基础信息",
+      "coverage": 24.2,
+      "columns": [
+        "industry",
+        "行业"
+      ]
+    },
+    "sector": {
+      "label": "sector",
+      "group": "基础信息",
+      "coverage": 24.2,
+      "columns": [
+        "sector",
+        "板块"
+      ]
+    },
+    "list_date": {
+      "label": "list_date",
+      "group": "基础信息",
+      "coverage": 0.0,
+      "columns": [
+        "上市日期",
+        "list_date"
+      ]
+    },
+    "close": {
+      "label": "close",
+      "group": "行情技术",
+      "coverage": 100.0,
+      "columns": [
+        "收盘价",
+        "现价",
+        "close"
+      ]
+    },
+    "turnover": {
+      "label": "turnover",
+      "group": "行情技术",
+      "coverage": 100.0,
+      "columns": [
+        "成交额亿",
+        "成交额",
+        "turnover"
+      ]
+    },
+    "volume": {
+      "label": "volume",
+      "group": "行情技术",
+      "coverage": 0.0,
+      "columns": [
+        "成交量",
+        "volume"
+      ]
+    },
+    "turnover_rate": {
+      "label": "turnover_rate",
+      "group": "行情技术",
+      "coverage": 100.0,
+      "columns": [
+        "换手率%",
+        "turnover_rate"
+      ]
+    },
+    "pct_chg": {
+      "label": "pct_chg",
+      "group": "行情技术",
+      "coverage": 100.0,
+      "columns": [
+        "涨跌幅%",
+        "pct_chg"
+      ]
+    },
+    "ma5": {
+      "label": "ma5",
+      "group": "行情技术",
+      "coverage": 0.0,
+      "columns": [
+        "ma5",
+        "MA5"
+      ]
+    },
+    "ma20": {
+      "label": "ma20",
+      "group": "行情技术",
+      "coverage": 98.9,
+      "columns": [
+        "ma20",
+        "MA20"
+      ]
+    },
+    "ma60": {
+      "label": "ma60",
+      "group": "行情技术",
+      "coverage": 98.9,
+      "columns": [
+        "ma60",
+        "MA60"
+      ]
+    },
+    "macd": {
+      "label": "macd",
+      "group": "行情技术",
+      "coverage": 100.0,
+      "columns": [
+        "MACD状态",
+        "macd"
+      ]
+    },
+    "rsi": {
+      "label": "rsi",
+      "group": "行情技术",
+      "coverage": 100.0,
+      "columns": [
+        "RSI14",
+        "rsi"
+      ]
+    },
+    "rps": {
+      "label": "rps",
+      "group": "行情技术",
+      "coverage": 100.0,
+      "columns": [
+        "_rps_pct",
+        "RPS",
+        "rps"
+      ]
+    },
+    "revenue_growth": {
+      "label": "revenue_growth",
+      "group": "财务成长",
+      "coverage": 97.9,
+      "columns": [
+        "营收同比%",
+        "revenue_growth"
+      ]
+    },
+    "deducted_profit_growth": {
+      "label": "deducted_profit_growth",
+      "group": "财务成长",
+      "coverage": 97.9,
+      "columns": [
+        "扣非净利润增速%",
+        "deducted_profit_growth"
+      ]
+    },
+    "roe": {
+      "label": "roe",
+      "group": "财务成长",
+      "coverage": 97.9,
+      "columns": [
+        "ROE%",
+        "roe"
+      ]
+    },
+    "gross_margin_change": {
+      "label": "gross_margin_change",
+      "group": "财务成长",
+      "coverage": 0.0,
+      "columns": [
+        "毛利率变化%",
+        "gross_margin_change"
+      ]
+    },
+    "net_margin_change": {
+      "label": "net_margin_change",
+      "group": "财务成长",
+      "coverage": 0.0,
+      "columns": [
+        "净利率变化%",
+        "net_margin_change"
+      ]
+    },
+    "operating_cashflow_to_profit": {
+      "label": "operating_cashflow_to_profit",
+      "group": "财务质量",
+      "coverage": 0.0,
+      "columns": [
+        "经营现金流/净利润",
+        "经营现金流健康",
+        "operating_cashflow_to_profit"
+      ]
+    },
+    "accounts_receivable_growth": {
+      "label": "accounts_receivable_growth",
+      "group": "财务质量",
+      "coverage": 0.0,
+      "columns": [
+        "应收账款增速%",
+        "accounts_receivable_growth"
+      ]
+    },
+    "inventory_growth": {
+      "label": "inventory_growth",
+      "group": "财务质量",
+      "coverage": 0.0,
+      "columns": [
+        "存货增速%",
+        "inventory_growth"
+      ]
+    },
+    "debt_to_asset": {
+      "label": "debt_to_asset",
+      "group": "财务质量",
+      "coverage": 0.0,
+      "columns": [
+        "资产负债率%",
+        "debt_to_asset"
+      ]
+    },
+    "goodwill_risk": {
+      "label": "goodwill_risk",
+      "group": "财务质量",
+      "coverage": 0.0,
+      "columns": [
+        "商誉风险",
+        "goodwill_risk"
+      ]
+    },
+    "shareholder_count_change": {
+      "label": "shareholder_count_change",
+      "group": "筹码风险",
+      "coverage": 100.0,
+      "columns": [
+        "股东户数环比%",
+        "shareholder_count_change"
+      ]
+    },
+    "chip_concentration": {
+      "label": "chip_concentration",
+      "group": "筹码风险",
+      "coverage": 0.0,
+      "columns": [
+        "20日主力净流入万",
+        "5日主力净流入万",
+        "chip_concentration"
+      ]
+    },
+    "dragon_tiger": {
+      "label": "dragon_tiger",
+      "group": "筹码风险",
+      "coverage": 100.0,
+      "columns": [
+        "近30日上榜次数",
+        "dragon_tiger"
+      ]
+    },
+    "institution_buy_sell": {
+      "label": "institution_buy_sell",
+      "group": "筹码风险",
+      "coverage": 100.0,
+      "columns": [
+        "近5日机构净买入万",
+        "institution_buy_sell"
+      ]
+    },
+    "pledge_ratio": {
+      "label": "pledge_ratio",
+      "group": "筹码风险",
+      "coverage": 0.0,
+      "columns": [
+        "大股东质押率%",
+        "pledge_ratio"
+      ]
+    },
+    "reduction_risk": {
+      "label": "reduction_risk",
+      "group": "筹码风险",
+      "coverage": 100.0,
+      "columns": [
+        "未来30日解禁%",
+        "减持公告",
+        "reduction_risk"
+      ]
+    },
+    "index_value": {
+      "label": "index_value",
+      "group": "市场复盘",
+      "coverage": 100.0,
+      "columns": [
+        "指数"
+      ]
+    },
+    "index_pct_chg": {
+      "label": "index_pct_chg",
+      "group": "市场复盘",
+      "coverage": 0.0,
+      "columns": [
+        "涨幅"
+      ]
+    },
+    "market_turnover": {
+      "label": "market_turnover",
+      "group": "市场复盘",
+      "coverage": 100.0,
+      "columns": [
+        "量能"
+      ]
+    },
+    "up_count": {
+      "label": "up_count",
+      "group": "市场复盘",
+      "coverage": 100.0,
+      "columns": [
+        "红盘家数"
+      ]
+    },
+    "down_count": {
+      "label": "down_count",
+      "group": "市场复盘",
+      "coverage": 100.0,
+      "columns": [
+        "绿盘家数"
+      ]
+    },
+    "limit_up_count": {
+      "label": "limit_up_count",
+      "group": "市场复盘",
+      "coverage": 100.0,
+      "columns": [
+        "涨停"
+      ]
+    },
+    "limit_down_count": {
+      "label": "limit_down_count",
+      "group": "市场复盘",
+      "coverage": 100.0,
+      "columns": [
+        "跌停"
+      ]
+    },
+    "etf_flow": {
+      "label": "etf_flow",
+      "group": "市场复盘",
+      "coverage": 0.0,
+      "columns": [
+        "ETF"
+      ]
+    },
+    "margin_balance": {
+      "label": "margin_balance",
+      "group": "市场复盘",
+      "coverage": 0.0,
+      "columns": [
+        "沪深北两融"
+      ]
+    },
+    "southbound_flow": {
+      "label": "southbound_flow",
+      "group": "市场复盘",
+      "coverage": 0.0,
+      "columns": [
+        "南向指数"
+      ]
+    },
+    "main_theme": {
+      "label": "main_theme",
+      "group": "市场复盘",
+      "coverage": 0.0,
+      "columns": [
+        "主流"
+      ]
+    },
+    "secondary_theme": {
+      "label": "secondary_theme",
+      "group": "市场复盘",
+      "coverage": 0.0,
+      "columns": [
+        "次主流"
+      ]
+    },
+    "emotion": {
+      "label": "emotion",
+      "group": "市场复盘",
+      "coverage": 0.0,
+      "columns": [
+        "情绪"
+      ]
+    },
+    "highest_board": {
+      "label": "highest_board",
+      "group": "市场复盘",
+      "coverage": 0.0,
+      "columns": [
+        "最高板"
+      ]
+    },
+    "announcement": {
+      "label": "announcement",
+      "group": "事件催化",
+      "coverage": 0.0,
+      "columns": [
+        "公告",
+        "announcement"
+      ]
+    },
+    "order_event": {
+      "label": "order_event",
+      "group": "事件催化",
+      "coverage": 0.0,
+      "columns": [
+        "订单验证",
+        "order_event"
+      ]
+    },
+    "policy_event": {
+      "label": "policy_event",
+      "group": "事件催化",
+      "coverage": 0.0,
+      "columns": [
+        "政策催化",
+        "policy_event"
+      ]
+    },
+    "price_increase": {
+      "label": "price_increase",
+      "group": "事件催化",
+      "coverage": 0.0,
+      "columns": [
+        "涨价催化",
+        "price_increase"
+      ]
+    },
+    "capacity_release": {
+      "label": "capacity_release",
+      "group": "事件催化",
+      "coverage": 0.0,
+      "columns": [
+        "产能验证",
+        "capacity_release"
+      ]
+    },
+    "inquiry_letter": {
+      "label": "inquiry_letter",
+      "group": "事件催化",
+      "coverage": 0.0,
+      "columns": [
+        "问询函",
+        "inquiry_letter"
+      ]
+    },
+    "reduction_announcement": {
+      "label": "reduction_announcement",
+      "group": "事件催化",
+      "coverage": 0.0,
+      "columns": [
+        "减持公告",
+        "reduction_announcement"
+      ]
+    }
+  },
+  "dimension_coverage": {
+    "产业空间评分": 12.1,
+    "公司唯一性评分": 24.5,
+    "业绩验证评分": 65.3,
+    "筹码位置评分": 50.0,
+    "可拿住程度评分": 99.6
+  },
+  "conservative_neutral_fields": [
+    "chip_concentration",
+    "debt_to_asset",
+    "gross_margin_change",
+    "main_theme",
+    "net_margin_change",
+    "operating_cashflow_to_profit",
+    "pledge_ratio",
+    "policy_event"
+  ],
+  "paused_tags_due_to_missing_data": [
+    "现金流健康",
+    "现金流背离",
+    "毛利率改善",
+    "毛利率承压",
+    "财报疑点",
+    "商誉风险",
+    "减持风险",
+    "庄股嫌疑",
+    "杀猪盘嫌疑",
+    "政策催化",
+    "订单催化",
+    "产能释放",
+    "涨价催化"
+  ],
+  "tushare_token_present": false,
+  "tushare_missing_fields": [
+    "accounts_receivable_growth",
+    "announcement",
+    "capacity_release",
+    "debt_to_asset",
+    "goodwill_risk",
+    "gross_margin_change",
+    "inquiry_letter",
+    "inventory_growth",
+    "list_date",
+    "net_margin_change",
+    "operating_cashflow_to_profit",
+    "order_event",
+    "pledge_ratio",
+    "policy_event",
+    "price_increase",
+    "reduction_announcement"
+  ],
+  "mapping_issues": [],
+  "cache_issues": [],
+  "priority_sources": [
+    "Tushare fina_indicator：补齐毛利率变化、净利率变化、ROE等财务指标。",
+    "Tushare balancesheet：补齐应收、存货、资产负债率、商誉风险。",
+    "Tushare cashflow：补齐经营现金流/净利润和自由现金流。",
+    "Tushare stock_basic 或 akshare 行业：补齐行业、板块、上市日期。",
+    "巨潮资讯/交易所公告：补齐减持、问询、订单、产能、政策催化。",
+    "东方财富/龙虎榜/股东户数：补齐筹码与事件风险。"
+  ],
+  "conclusion": "缺数据不等于差；缺失字段应进入待确认和保守中性分，不应直接触发风险标签。"
+}
