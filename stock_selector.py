@@ -1,0 +1,1425 @@
+#!/usr/bin/env python3
+"""
+A股三层分级选股系统 v3.1 Final — 智能荐股版
+=============================================
+- 数据：AKShare + 东财 + tdxpy
+- 输出：CSV + 白色主题HTML报告（雷达图/AI点评/体温计/风控简报）
+- 使用：python stock_selector_v3.1_final.py  （盘后运行）
+"""
+
+import sys, io, os, time, math, json, threading, warnings, requests, urllib.request
+import pandas as pd
+import numpy as np
+from datetime import date, datetime, timedelta
+from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from html import escape
+
+# ---------- 环境修复 ----------
+if sys.platform == "win32":
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    else:
+        sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
+warnings.filterwarnings("ignore")
+
+# ---------- 全局配置 ----------
+TODAY = date.today().strftime("%Y-%m-%d")
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+OUTPUT_CSV = os.path.join(SCRIPT_DIR, f"选股结果_{TODAY}.csv")
+HTML_REPORT = os.path.join(SCRIPT_DIR, f"选股报告_{TODAY}.html")
+TRADE_LOG = os.path.join(SCRIPT_DIR, "trade_log.json")
+PRIVATE_PLACEMENT_CACHE = os.path.join(SCRIPT_DIR, "private_placement_cache.json")
+
+MIN_MCAP = 10          # 最小总市值（亿）
+MAX_WORKERS = 12
+PRE_N = 9999           # 初筛数量（全量进入趋势计算）
+CHIP_N = 1200          # 进入筹码计算的数量
+BARS_N = 90            # K线根数
+TOP_PER_SECTION = 5    # 每个仓位显示数量
+
+# 外部数据源
+TDX_SERVER, TDX_PORT = "110.41.147.114", 7709
+DATACENTER = "https://datacenter-web.eastmoney.com/api/data/v1/get"
+UA = "Mozilla/5.0"
+
+PRIORITY_KW = [
+    "算力","智算","GPU","大模型","芯片","半导体","存储","集成电路",
+    "机器人","人形","减速器","谐波","执行器","电力","电网","特高压",
+    "变压器","开关柜","新材料","碳纤维","钛","碳化硅","氮化镓",
+    "铜","稀土","锂","钴","镍","光伏","储能","核电",
+]
+
+# ---------- 工具函数 ----------
+def _f(v, default=0.0):
+    try: return float(v) if v not in (None, "-", "", "nan") else default
+    except: return default
+
+def _clamp(v, lo, hi): return max(lo, min(hi, v))
+
+def rating_color(score, thresholds=[80,60,40,20], labels=["优秀","良好","一般","警惕","危险"],
+                 colors=["#27ae60","#2980b9","#f39c12","#e67e22","#e74c3c"]):
+    for i, t in enumerate(thresholds):
+        if score >= t:
+            return labels[i], colors[i]
+    return labels[-1], colors[-1]
+
+# ======================== 股票代码（tdxpy TCP） ========================
+SZ_PREFIX = ("000","001","002","003","300","301")
+SH_PREFIX = ("600","601","603","605","688")
+
+def fetch_stock_codes():
+    from tdxpy.hq import TdxHq_API
+    api = TdxHq_API(raise_exception=True)
+    connected = False
+    try:
+        for _ in range(3):
+            try:
+                api.connect(TDX_SERVER, TDX_PORT, time_out=15)
+                connected = True
+                break
+            except:
+                time.sleep(3)
+        if not connected:
+            raise RuntimeError("tdx connect failed")
+        codes = []
+        for market, pfx in ((0, SZ_PREFIX), (1, SH_PREFIX)):
+            start = 0
+            while True:
+                chunk = api.get_security_list(market, start)
+                if not chunk: break
+                for s in chunk:
+                    c = str(s.get("code","")).zfill(6)
+                    if c[:3] in pfx: codes.append((c, market))
+                start += len(chunk)
+                if len(chunk) < 1000: break
+        if codes:
+            return codes
+    except Exception as e:
+        print(f"  [WARN] tdxpy代码列表失败，切换akshare: {e}")
+    finally:
+        try:
+            if connected: api.disconnect()
+        except:
+            pass
+    return fetch_stock_codes_akshare()
+
+def fetch_stock_codes_akshare():
+    try:
+        import akshare as ak
+        try:
+            df = ak.stock_info_a_code_name()
+        except:
+            df = ak.stock_zh_a_spot_em()
+        code_col = next((c for c in ["code","代码","证券代码","股票代码"] if c in df.columns), None)
+        if not code_col:
+            return []
+        codes = []
+        for raw in df[code_col].astype(str):
+            c = raw.strip()[-6:].zfill(6)
+            if c[:3] in SZ_PREFIX:
+                codes.append((c, 0))
+            elif c[:3] in SH_PREFIX:
+                codes.append((c, 1))
+        codes = sorted(set(codes))
+        print(f"  akshare代码 {len(codes)} 个")
+        return codes
+    except Exception as e:
+        print(f"  [WARN] akshare代码列表失败: {e}")
+        return []
+
+# ======================== 腾讯财经行情 ========================
+def _tpfx(code, market):
+    return f"sh{code}" if (market==1 or code.startswith(("6","9"))) else f"sz{code}"
+
+def fetch_tencent_batch(pairs, batch=80):
+    result, n = {}, len(pairs)
+    for i in range(0, n, batch):
+        chunk = pairs[i:i+batch]
+        if (i//batch+1) % 10 == 0 or i+batch >= n:
+            print(f"  腾讯行情进度 {min(i+batch,n)}/{n}")
+        url = "https://qt.gtimg.cn/q=" + ",".join(_tpfx(c,m) for c,m in chunk)
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": UA})
+            raw = urllib.request.urlopen(req, timeout=15).read().decode("gbk")
+        except: continue
+        for line in raw.strip().split(";"):
+            line = line.strip()
+            if not line or "=" not in line or '"' not in line: continue
+            try:
+                key = line.split("=")[0].split("_")[-1]
+                vals = line.split('"')[1].split("~")
+                if len(vals) < 53: continue
+                code = key[2:]
+                result[code] = {
+                    "名称": vals[1], "现价": _f(vals[3]), "市盈率": _f(vals[39]),
+                    "市净率": _f(vals[46]), "总市值亿": _f(vals[44]),
+                    "流通市值亿": _f(vals[45]), "换手率%": _f(vals[38]),
+                    "涨跌幅%": _f(vals[32]), "成交额亿": _f(vals[37])/10000,
+                    "量比": _f(vals[49]), "最高": _f(vals[41]), "最低": _f(vals[42]),
+                    "开盘": _f(vals[5]),
+                }
+            except: continue
+        time.sleep(0.05)
+    return result
+
+def fetch_zt_pool(date_str=None):
+    """获取涨停板股票池（东财push2ex）"""
+    target = date_str or TODAY
+    try:
+        r = requests.get("https://push2ex.eastmoney.com/getTopicZTPool", params={
+            "ut":"7eea3edcaed734becee043cd3520b4ea","cb":"",
+            "PageSize":"500","PageIndex":"1","Date":target.replace("-","")
+        }, headers={"User-Agent":UA}, timeout=10)
+        pool = (r.json().get("data") or {}).get("pool") or []
+        return [{"代码":str(i.get("c","")).zfill(6),"名称":i.get("n",""),
+                 "连板数":int(i.get("lbc",0) or 0),"炸板次数":int(i.get("zbc",0) or 0),
+                 "板块":i.get("hybk","")} for i in pool if i.get("c")]
+    except Exception as e:
+        print(f"  [WARN] 涨停池获取失败: {e}")
+        return []
+
+def build_base_df(codes_markets=None):
+    """基于腾讯财经行情构建基础DataFrame，过滤ST/负PE/小市值"""
+    if codes_markets is None:
+        print("[NET] 获取全市场A股代码（tdxpy TCP）...")
+        codes_markets = fetch_stock_codes()
+        print(f"  A股代码 {len(codes_markets)} 个")
+    print("[NET] 腾讯财经批量拉取行情...")
+    spot = fetch_tencent_batch(codes_markets)
+    rows = []
+    for code, mkt_id in codes_markets:
+        if code not in spot: continue
+        q = spot[code].copy()
+        q["代码"] = code
+        q["market"] = mkt_id
+        rows.append(q)
+    df = pd.DataFrame(rows)
+    if df.empty: return df
+    mask = (
+        ~df["名称"].str.contains("ST|退", na=False, regex=True) &
+        (df["市盈率"] > 0) &
+        (df["总市值亿"] >= MIN_MCAP) &
+        (df["现价"] > 0)
+    )
+    before = len(df)
+    df = df[mask].reset_index(drop=True)
+    print(f"  行情 {before} -> 过滤后 {len(df)} 只（去ST/负PE/小市值）")
+    return df
+
+# ======================== 财务数据（东财） ========================
+def fetch_financial_data(eval_date=None):
+    COLS = "SECURITY_CODE,REPORTDATE,SJLTZ,YSTZ,WEIGHTAVG_ROE,BASIC_EPS"
+    records, page = {}, 1
+    while len(records) < 6000:
+        for retry in range(3):
+            try:
+                r = requests.get(DATACENTER, params={
+                    "reportName":"RPT_LICO_FN_CPD","columns":COLS,
+                    "pageNumber":str(page),"pageSize":"300",
+                    "sortColumns":"NOTICE_DATE","sortTypes":"-1",
+                    "source":"WEB","client":"WEB"
+                }, headers={"User-Agent":UA}, timeout=30)
+                data = r.json().get("result") or {}
+                rows = data.get("data") or []
+                total_pages = data.get("pages", page)
+                break
+            except:
+                time.sleep(2)
+        else:
+            if page > 30: break
+            page += 1; continue
+        for row in rows:
+            code = str(row.get("SECURITY_CODE","")).zfill(6)
+            if not code: continue
+            rec = {
+                "净利润同比%": _f(row.get("SJLTZ")), "营收同比%": _f(row.get("YSTZ")),
+                "ROE%": _f(row.get("WEIGHTAVG_ROE")), "每股收益": _f(row.get("BASIC_EPS")),
+                "REPORTDATE": row.get("REPORTDATE",""),
+            }
+            if eval_date and rec["REPORTDATE"] > eval_date: continue
+            if code not in records: records[code] = [rec]
+            elif len(records[code]) < 2: records[code].append(rec)
+        if page >= total_pages: break
+        page += 1; time.sleep(0.1)
+    out = {}
+    for code, recs in records.items():
+        r0, r1 = recs[0], recs[1] if len(recs)>1 else None
+        out[code] = {
+            "营收同比%": _f(r0.get("营收同比%")), "净利润同比%": _f(r0.get("净利润同比%")),
+            "扣非净利润增速%": _f(r0.get("净利润同比%")),  # 简化
+            "ROE%": _f(r0.get("ROE%")), "每股收益": _f(r0.get("每股收益")),
+            "毛利率%": 0, "资产负债率%": 0, "经营现金流健康": "无数据",
+            "_cf_danger": False,
+            "_declining": (_f(r0.get("净利润同比%"))<-5 and (r1 is None or _f(r1.get("净利润同比%"))<-5))
+        }
+    print(f"  财务覆盖 {len(out)} 只")
+    return out
+
+def fetch_pledge_data():
+    try:
+        r = requests.get(DATACENTER, params={
+            "reportName":"RPT_PLEDGE_STAT","columns":"SECURITY_CODE,PLEDGE_RATIO",
+            "pageNumber":"1","pageSize":"5000","source":"WEB","client":"WEB"
+        }, headers={"User-Agent":UA}, timeout=20)
+        rows = (r.json().get("result") or {}).get("data") or []
+        return {str(r.get("SECURITY_CODE","")).zfill(6): _f(r.get("PLEDGE_RATIO")) for r in rows}
+    except: return {}
+
+# ======================== THS热点题材归因 ========================
+def fetch_ths_hot_tags(date_str=None) -> dict:
+    """同花顺热点题材归因，返回 {code: tags_str}"""
+    d = (date_str or TODAY).replace("-","")
+    url = (f"http://zx.10jqka.com.cn/event/api/getharden/"
+           f"date/{d}/orderby/date/orderway/desc/charset/GBK/")
+    try:
+        r = requests.get(url, headers={"User-Agent": UA,
+            "Referer":"http://zx.10jqka.com.cn/"}, timeout=10)
+        raw = r.content.decode("gbk", errors="replace")
+        data = json.loads(raw)
+        if data.get("errocode", 0) != 0: return {}
+        return {str(row.get("code","")).zfill(6): str(row.get("reason","")).strip()
+                for row in (data.get("data") or []) if row.get("code")}
+    except Exception as e:
+        print(f"  [WARN] 同花顺热点: {e}")
+        return {}
+
+# ======================== 龙虎榜近30日 ========================
+def fetch_dragon_tiger_30d(codes: list, trade_date: str) -> dict:
+    """返回 {code: {count_30d: int, net_5d_wan: float}}"""
+    start = (datetime.strptime(trade_date,"%Y-%m-%d")-timedelta(days=45)).strftime("%Y-%m-%d")
+    five_ago = (datetime.strptime(trade_date,"%Y-%m-%d")-timedelta(days=7)).strftime("%Y-%m-%d")
+    code_set = {str(c).zfill(6) for c in codes}
+    try:
+        r = requests.get(DATACENTER, params={
+            "reportName":"RPT_DAILYBILLBOARD_DETAILSNEW",
+            "columns":"SECURITY_CODE,TRADE_DATE,BILLBOARD_NET_AMT",
+            "filter":f"(TRADE_DATE>='{start}')(TRADE_DATE<='{trade_date}')",
+            "pageNumber":"1","pageSize":"3000","sortColumns":"TRADE_DATE","sortTypes":"-1",
+            "source":"WEB","client":"WEB",
+        }, headers={"User-Agent":UA}, timeout=20)
+        rows = (r.json().get("result") or {}).get("data") or []
+    except Exception as e:
+        print(f"  [WARN] 龙虎榜: {e}"); return {}
+    result = {}
+    for row in rows:
+        code = str(row.get("SECURITY_CODE","")).zfill(6)
+        if code not in code_set: continue
+        if code not in result: result[code] = {"count_30d":0,"net_5d_wan":0.0}
+        result[code]["count_30d"] += 1
+        tdate = str(row.get("TRADE_DATE",""))[:10]
+        if tdate >= five_ago:
+            result[code]["net_5d_wan"] += _f(row.get("BILLBOARD_NET_AMT",0))/10000
+    return result
+
+# ======================== 股东户数变化 ========================
+def fetch_holder_change(codes: list) -> dict:
+    """返回 {code: {change_ratio: float, declining_2: bool}}"""
+    result = {}
+    def _one(code):
+        try:
+            r = requests.get(DATACENTER, params={
+                "reportName":"RPT_HOLDERNUMLATEST",
+                "columns":"SECURITY_CODE,HOLDER_NUM,HOLDER_NUM_RATIO",
+                "filter":f'(SECURITY_CODE="{code}")',
+                "pageNumber":"1","pageSize":"4","sortColumns":"END_DATE","sortTypes":"-1",
+                "source":"WEB","client":"WEB",
+            }, headers={"User-Agent":UA}, timeout=10)
+            rows = (r.json().get("result") or {}).get("data") or []
+            if not rows: return code, {}
+            r0 = rows[0]; r1 = rows[1] if len(rows)>1 else None
+            ratio0 = _f(r0.get("HOLDER_NUM_RATIO",0))
+            ratio1 = _f(r1.get("HOLDER_NUM_RATIO",0)) if r1 else 0
+            return code, {"change_ratio":round(ratio0,2),"declining_2":ratio0<0 and ratio1<0}
+        except: return code, {}
+    with ThreadPoolExecutor(max_workers=MAX_WORKERS) as ex:
+        for code, data in ex.map(_one, codes):
+            if data: result[code] = data
+    return result
+
+# ======================== 解禁预警30日 ========================
+def fetch_lockup_30d(codes: list, trade_date: str) -> dict:
+    """返回 {code: ratio%}，ratio>20需硬排雷"""
+    end_date = (datetime.strptime(trade_date,"%Y-%m-%d")+timedelta(days=30)).strftime("%Y-%m-%d")
+    result = {}
+    def _one(code):
+        try:
+            r = requests.get(DATACENTER, params={
+                "reportName":"RPT_LIFT_STAGE",
+                "columns":"SECURITY_CODE,FREE_DATE,FREE_RATIO",
+                "filter":(f'(SECURITY_CODE="{code}")'
+                          f"(FREE_DATE>='{trade_date}')(FREE_DATE<='{end_date}')"),
+                "pageNumber":"1","pageSize":"10","sortColumns":"FREE_DATE","sortTypes":"1",
+                "source":"WEB","client":"WEB",
+            }, headers={"User-Agent":UA}, timeout=10)
+            rows = (r.json().get("result") or {}).get("data") or []
+            return code, round(sum(_f(row.get("FREE_RATIO",0)) for row in rows),2)
+        except: return code, 0.0
+    with ThreadPoolExecutor(max_workers=MAX_WORKERS) as ex:
+        for code, ratio in ex.map(_one, codes):
+            result[code] = ratio
+    return result
+
+# ======================== 评级体系 ========================
+def rate_revenue(v) -> str:
+    v = _f(v,-999)
+    if v>30: return "优秀"
+    if v>=15: return "良好"
+    if v>=5: return "一般"
+    if v>=0: return "警惕"
+    return "危险"
+
+def rate_kxf(v) -> str:
+    v = _f(v,-999)
+    if v>30: return "优秀"
+    if v>=15: return "良好"
+    if v>=5: return "一般"
+    if v>=0: return "警惕"
+    return "危险"
+
+def rate_roe(v) -> str:
+    v = _f(v,-999)
+    if v>20: return "优秀"
+    if v>=12: return "良好"
+    if v>=8: return "一般"
+    if v>=0: return "警惕"
+    return "危险"
+
+def rate_rsi(v) -> str:
+    v = _f(v,0)
+    if 50<=v<=70: return "优秀"
+    if 70<v<=80: return "良好"
+    if 80<v<=85: return "一般"
+    if v>85: return "超买"
+    return "危险"
+
+def rate_vol_ratio(v) -> str:
+    v = _f(v,0)
+    if 1.5<=v<=3: return "良好"
+    if 1.2<=v<1.5 or 3<v<=5: return "一般"
+    if 1<=v<1.2: return "普通"
+    if v>5: return "异常"
+    return "警惕"
+
+def calc_peg(pe_ttm, kxf_growth_pct):
+    pe = _f(pe_ttm,-1); g = _f(kxf_growth_pct,-999)
+    if pe<=0 or g<=0: return None, "PEG无效"
+    peg = round(pe/g, 2)
+    if peg<0.5: return peg, "低估"
+    if peg<1.0: return peg, "合理"
+    if peg<1.5: return peg, "偏贵"
+    return peg, "高估"
+
+# ======================== K线趋势（tdxpy） ========================
+_local = threading.local()
+def _get_tdx():
+    if not hasattr(_local, "api"):
+        from tdxpy.hq import TdxHq_API
+        _local.api = TdxHq_API(raise_exception=False)
+        _local.api.connect(TDX_SERVER, TDX_PORT, time_out=10)
+    return _local.api
+
+def fetch_market_env():
+    from tdxpy.hq import TdxHq_API
+    try:
+        api = TdxHq_API(raise_exception=False)
+        api.connect(TDX_SERVER, TDX_PORT, time_out=10)
+        bars = api.get_index_bars(9, 1, "000001", 0, 90)
+        if not bars: bars = api.get_security_bars(9, 1, "000001", 0, 90)
+        api.disconnect()
+        if bars and len(bars)>=60:
+            closes = [float(b["close"]) for b in bars]
+            price, ma60 = closes[-1], sum(closes[-60:])/60
+            return {"price":price, "ma60":ma60, "above_ma60":price>ma60}
+    except: pass
+    return {"price":0, "ma60":0, "above_ma60":True}
+
+def _rsi(closes, period=14):
+    if len(closes)<period+1: return 50
+    ch = [closes[i]-closes[i-1] for i in range(1,len(closes))]
+    g, l = [max(c,0) for c in ch[-period:]], [abs(min(c,0)) for c in ch[-period:]]
+    ag, al = sum(g)/period, sum(l)/period
+    return round(100-100/(1+ag/al),1) if al else 100
+
+def fetch_trend_v2(code, market):
+    empty = {"趋势强度得分":0,"valid":False,"ma20":None,"ma60":None,
+             "MA20状态":"不详","MACD状态":"不详","距MA20%":0,
+             "近5日涨幅%":0,"近20日涨幅%":0,"RSI14":50,"量比_K":1.0,
+             "_above_ma20":False,"_ma20_up":False,"_ma_all_bull":False,
+             "_macd_golden":False,"_vol_ratio":1.0,"_rsi14":50,"_bars":[]}
+    try:
+        api = _get_tdx()
+        bars = api.get_security_bars(9, market, code, 0, BARS_N)
+        if not bars or len(bars)<30: return empty
+        closes = [float(b["close"]) for b in bars]
+        vols   = [float(b["vol"])   for b in bars]
+        price  = closes[-1]
+        if price<=0: return empty
+        n = len(closes)
+        ma20 = sum(closes[-20:])/20
+        ma60 = sum(closes[-60:])/60 if n>=60 else None
+        ma20_dir = "向上" if price > ma20 else "向下"
+        ma20_pct = (price-ma20)/ma20*100
+        rsi14 = _rsi(closes)
+        vol5 = sum(vols[-5:])/5; vol20 = sum(vols[-20:])/20
+        vol_ratio = vol5/vol20 if vol20 else 1.0
+        ret5 = (price/closes[-6]-1)*100 if n>=6 else 0
+        ret20 = (price/closes[-21]-1)*100 if n>=21 else 0
+        # MACD简化
+        above_ma20 = price>ma20
+        ma_all_bull = above_ma20  # 简化
+        score = 0.0
+        if above_ma20: score+=30
+        if 50<=rsi14<=70: score+=20
+        if 1.2<=vol_ratio<=3: score+=20
+        if ret20>0: score+=15
+        if ret5>0: score+=5
+        return {
+            "趋势强度得分": min(score, 100), "valid":True,
+            "ma20":round(ma20,2), "ma60":round(ma60,2) if ma60 else None,
+            "MA20状态":ma20_dir, "MACD状态":"多头" if above_ma20 else "空头",
+            "距MA20%":round(ma20_pct,1), "近5日涨幅%":round(ret5,1),
+            "近20日涨幅%":round(ret20,1), "RSI14":rsi14, "量比_K":round(vol_ratio,2),
+            "_above_ma20":above_ma20, "_ma20_up":ma20_dir=="向上",
+            "_ma_all_bull":ma_all_bull, "_macd_golden":False, "_vol_ratio":vol_ratio, "_rsi14":rsi14,
+            "_bars": bars,
+        }
+    except: return empty
+
+def batch_trend(rows):
+    results, done = {}, 0
+    with ThreadPoolExecutor(max_workers=MAX_WORKERS) as ex:
+        fmap = {ex.submit(fetch_trend_v2, c, m): c for c, m in rows}
+        for fut in as_completed(fmap):
+            c = fmap[fut]
+            try: results[c] = fut.result()
+            except: results[c] = {"趋势强度得分":0,"valid":False}
+            done += 1
+            if done % 200 == 0: print(f"  趋势进度 {done}/{len(rows)}")
+    return results
+
+# ======================== 筹码数据 ========================
+def fetch_chip(code, float_mcap_yi):
+    empty = {"筹码位置得分":50,"valid":False,"20日主力净流入万":None,"5日主力净流入万":None,
+             "_net20":0,"_net5":0,"_ratio":0}
+    try:
+        mc = 1 if code.startswith("6") else 0
+        r = requests.get(
+            "https://push2his.eastmoney.com/api/qt/stock/fflow/daykline/get",
+            params={"secid":f"{mc}.{code}","fields1":"f1,f2,f3,f7",
+                    "fields2":"f51,f52,f53,f54,f55,f56","lmt":"25"},
+            headers={"User-Agent":UA}, timeout=10)
+        klines = (r.json().get("data") or {}).get("klines") or []
+        if len(klines)<5: return empty
+        nets = []
+        for line in klines:
+            parts = line.split(",")
+            if len(parts)>=2 and parts[1] not in ("-",""): nets.append(float(parts[1]))
+        if not nets: return empty
+        net20 = sum(nets[-20:]) if len(nets)>=20 else sum(nets)
+        net5 = sum(nets[-5:]) if len(nets)>=5 else sum(nets)
+        fmcap = max(float_mcap_yi,0.01)*1e8
+        ratio = net20/fmcap
+        s = 50.0
+        if ratio>0.02: s+=30
+        elif ratio>0.01: s+=20
+        elif ratio>0.005: s+=12
+        elif ratio>0: s+=5
+        elif ratio>-0.005: s-=5
+        elif ratio>-0.01: s-=15
+        else: s-=25
+        if net5>0 and net20>0: s+=10
+        return {"筹码位置得分":max(0,min(100,round(s,1))),"valid":True,
+                "20日主力净流入万":round(net20/1e4,0),"5日主力净流入万":round(net5/1e4,0),
+                "_net20":net20,"_net5":net5,"_ratio":ratio}
+    except: return empty
+
+def batch_chip(rows):
+    results, done = {}, 0
+    with ThreadPoolExecutor(max_workers=MAX_WORKERS) as ex:
+        fmap = {ex.submit(fetch_chip, c, m): c for c, m in rows}
+        for fut in as_completed(fmap):
+            c = fmap[fut]
+            try: results[c] = fut.result()
+            except: results[c] = {"筹码位置得分":50,"valid":False,"_net20":0,"_net5":0,"_ratio":0}
+            done += 1
+            if done % 100 == 0: print(f"  筹码进度 {done}/{len(rows)}")
+    return results
+
+# ======================== 五维评分 ========================
+def _s_industry(row):
+    s = 0.0
+    nm = str(row.get("名称",""))
+    if any(kw in nm for kw in PRIORITY_KW): s+=8
+    rv = row.get("营收同比%",0) or 0
+    if rv>=30: s+=6
+    elif rv>=20: s+=4
+    elif rv>=10: s+=2
+    mc = row.get("总市值亿",0) or 0
+    if 50<=mc<=500: s+=6
+    elif 20<=mc<50: s+=4
+    elif 500<mc<=2000: s+=3
+    return _clamp(s,0,20)
+
+def _s_unique(row):
+    s = 0.0
+    roe = row.get("ROE%",0) or 0
+    if roe>=25: s+=8
+    elif roe>=20: s+=6
+    elif roe>=15: s+=4
+    elif roe>=10: s+=2
+    return _clamp(s,0,20)  # 毛利率/负债率缺失不送分
+
+def _s_performance(row):
+    s = 0.0
+    kxf = row.get("扣非净利润增速%",0) or 0
+    if kxf>=50: s+=8
+    elif kxf>=30: s+=6
+    elif kxf>=20: s+=4
+    elif kxf>=10: s+=2
+    elif kxf<-10: s-=3
+    rv = row.get("营收同比%",0) or 0
+    if rv>=30: s+=7
+    elif rv>=20: s+=5
+    elif rv>=15: s+=3
+    elif rv>=10: s+=1
+    elif rv<0: s-=2
+    return _clamp(s,0,20)
+
+def _s_chip(row):
+    s = 0.0
+    ratio = row.get("_ratio",0) or 0
+    net5  = row.get("_net5",0) or 0
+    net20 = row.get("_net20",0) or 0
+    if ratio>0.02: s+=10
+    elif ratio>0.01: s+=8
+    elif ratio>0.005: s+=5
+    elif ratio>0: s+=2
+    if net5>0 and net20>0: s+=4
+    ma20_pct = row.get("距MA20%",0) or 0
+    if -5<=ma20_pct<=5: s+=6
+    elif -10<=ma20_pct<-5: s+=5
+    elif 5<ma20_pct<=15: s+=4
+    return _clamp(s,0,20)
+
+def _s_holdability(row):
+    s = 0.0
+    rsi = row.get("_rsi14",50) or 50
+    if 50<=rsi<=65: s+=7
+    elif 45<=rsi<50 or 65<rsi<=75: s+=5
+    if row.get("_ma_all_bull",False): s+=8
+    elif row.get("_ma20_up",False): s+=4
+    return _clamp(s,0,20)
+
+def score_five_dim(row):
+    s1 = _s_industry(row); s2 = _s_unique(row); s3 = _s_performance(row)
+    s4 = _s_chip(row); s5 = _s_holdability(row)
+    return pd.Series({
+        "产业空间得分":s1,"公司唯一性得分":s2,"业绩验证得分":s3,
+        "筹码位置得分":s4,"可拿住程度得分":s5,"综合评分":round(s1+s2+s3+s4+s5,1)
+    })
+
+# ======================== 策略信号加分 ========================
+def _bar_values(bars, key):
+    if not isinstance(bars, (list, tuple)):
+        return []
+    vals = []
+    for b in bars:
+        try:
+            vals.append(float(b.get(key, 0) or 0))
+        except:
+            vals.append(0.0)
+    return vals
+
+def compute_rps_maps(df):
+    """基于本次已拉取K线计算横向强度；BARS_N不足120时使用可用窗口。"""
+    returns, highs = {}, {}
+    for _, row in df.iterrows():
+        code = str(row.get("代码","")).zfill(6)
+        bars = row.get("_bars")
+        closes = _bar_values(bars, "close")
+        high_vals = _bar_values(bars, "high")
+        if len(closes) < 30 or len(high_vals) < 30:
+            continue
+        lookback = min(120, len(closes) - 1)
+        base = closes[-lookback-1]
+        if base <= 0:
+            continue
+        returns[code] = closes[-1] / base - 1
+        highs[code] = max(high_vals[-lookback:])
+    if not returns:
+        return {}, {}
+    rps = (pd.Series(returns).rank(pct=True) * 100).to_dict()
+    return rps, highs
+
+def fetch_private_placement_codes_cached():
+    """定增监控：每日最多调用一次 akshare.stock_qbzf_em()，结果落盘缓存。"""
+    if os.path.exists(PRIVATE_PLACEMENT_CACHE):
+        try:
+            with open(PRIVATE_PLACEMENT_CACHE, "r", encoding="utf-8") as f:
+                cache = json.load(f)
+            if cache.get("date") == TODAY:
+                return set(str(c).zfill(6) for c in cache.get("codes", []))
+        except:
+            pass
+
+    codes = []
+    try:
+        import akshare as ak
+        df = ak.stock_qbzf_em()
+        if df is not None and not df.empty:
+            if "发行方式" in df.columns:
+                df = df[df["发行方式"].astype(str).str.contains("定向增发", na=False)]
+            date_col = next((c for c in ["公告日期","发行日期","董事会公告日","增发上市日"] if c in df.columns), None)
+            if date_col:
+                cutoff = date.today() - timedelta(days=7)
+                df[date_col] = pd.to_datetime(df[date_col], errors="coerce")
+                df = df.dropna(subset=[date_col])
+                df = df[df[date_col].dt.date >= cutoff]
+            code_col = next((c for c in ["股票代码","代码","证券代码"] if c in df.columns), None)
+            if code_col:
+                codes = (df[code_col].astype(str)
+                         .str.extract(r"(\d{6})")[0]
+                         .dropna().drop_duplicates().tolist())
+    except Exception as e:
+        print(f"  [WARN] 定增监控获取失败: {e}")
+
+    try:
+        with open(PRIVATE_PLACEMENT_CACHE, "w", encoding="utf-8") as f:
+            json.dump({"date": TODAY, "codes": codes}, f, ensure_ascii=False, indent=2)
+    except Exception as e:
+        print(f"  [WARN] 定增缓存写入失败: {e}")
+    return set(str(c).zfill(6) for c in codes)
+
+def compute_strategy_signals(row, private_codes):
+    labels, bonus = [], 0
+
+    def hit(label, points):
+        nonlocal bonus
+        labels.append(label)
+        bonus += points
+
+    bars = row.get("_bars")
+    opens = _bar_values(bars, "open")
+    highs = _bar_values(bars, "high")
+    lows = _bar_values(bars, "low")
+    closes = _bar_values(bars, "close")
+    vols = _bar_values(bars, "vol")
+    code = str(row.get("代码","")).zfill(6)
+
+    if len(closes) >= 2 and highs:
+        price = closes[-1]
+        rps_high = _f(row.get("_rps_high"), 0)
+        if _f(row.get("_rps_pct"), 0) >= 90 and rps_high > 0 and price >= rps_high * 0.90:
+            hit("RPS强势", 5)
+
+    if len(closes) >= 21 and len(vols) >= 20:
+        prev_ma5 = np.mean(closes[-6:-1])
+        prev_ma20 = np.mean(closes[-21:-1])
+        ma5 = np.mean(closes[-5:])
+        ma20 = np.mean(closes[-20:])
+        vol_ma20 = np.mean(vols[-20:])
+        if prev_ma5 <= prev_ma20 and ma5 > ma20 and vol_ma20 > 0 and vols[-1] > vol_ma20 * 1.5:
+            hit("金叉放量", 4)
+
+    if len(closes) >= 3 and len(opens) >= 1 and len(lows) >= 1 and len(vols) >= 2:
+        yesterday_limit_up = closes[-2] >= closes[-3] * 1.095
+        bearish_today = closes[-1] < opens[-1]
+        support_hold = lows[-1] >= closes[-2]
+        volume_surge = vols[-2] > 0 and vols[-1] > vols[-2] * 2.0
+        if yesterday_limit_up and bearish_today and support_hold and volume_surge:
+            hit("涨停洗盘", 5)
+
+    if len(closes) >= 41 and len(highs) >= 10 and len(lows) >= 10 and len(vols) >= 20:
+        ret40 = (closes[-1] / closes[-41] - 1) * 100 if closes[-41] else 0
+        amp10 = (max(highs[-10:]) / min(lows[-10:]) - 1) * 100 if min(lows[-10:]) else 999
+        vol_ma20 = np.mean(vols[-20:])
+        if ret40 > 60 and amp10 < 15 and vol_ma20 > 0 and vols[-1] < vol_ma20 * 0.6:
+            hit("旗形整理", 5)
+
+    if len(closes) >= 61 and len(vols) >= 20:
+        ma20 = np.mean(closes[-20:])
+        ma60 = np.mean(closes[-60:])
+        vol_ma20 = np.mean(vols[-20:])
+        limit_down = closes[-1] <= closes[-2] * 0.905 if len(closes) >= 2 else False
+        if ma20 > ma60 and limit_down and vol_ma20 > 0 and vols[-1] > vol_ma20 * 2.0:
+            hit("错杀低吸", 4)
+
+    if len(closes) >= 21 and len(highs) >= 21 and len(opens) >= 1:
+        prev20_high = max(highs[-21:-1])
+        amount = _f(row.get("成交额亿"), 0)
+        if closes[-1] > prev20_high and amount > 2 and closes[-1] > opens[-1]:
+            hit("海龟突破", 4)
+
+    if code in private_codes:
+        hit("定增利好", 3)
+
+    bonus = min(bonus, 20)
+    return pd.Series({"策略信号":"+".join(labels), "策略加分":bonus, "策略信号得分":bonus})
+
+def growth_score_prelim(row):
+    py, ry, roe = row.get("净利润同比%",0) or 0, row.get("营收同比%",0) or 0, row.get("ROE%",0) or 0
+    s = 0.0
+    if py>=150: s+=50
+    elif py>=80: s+=42
+    elif py>=50: s+=34
+    elif py>=30: s+=26
+    elif py>=20: s+=19
+    elif py>=10: s+=12
+    if ry>=80: s+=30
+    elif ry>=50: s+=24
+    elif ry>=30: s+=18
+    elif ry>=20: s+=13
+    elif ry>=10: s+=8
+    if roe>=30: s+=20
+    elif roe>=25: s+=17
+    elif roe>=20: s+=13
+    elif roe>=15: s+=9
+    elif roe>=10: s+=5
+    return min(s,100)
+
+# ======================== 硬排雷 ========================
+def _hard_check(row, pledge_map):
+    tags, keep = [], True
+    if row.get("_declining",False):
+        keep = False; tags.append("连续下滑")
+    pledge = pledge_map.get(str(row.get("代码","")),0)
+    if pledge>70: keep = False
+    elif pledge>50: tags.append(f"质押{pledge:.0f}%")
+    rv, pe = row.get("营收同比%",0) or 0, row.get("市盈率",0) or 0
+    if rv<-50 and pe>200:
+        keep = False; tags.append("无收入概念")
+    return pd.Series({"防坑标签":"|".join(tags),"_keep":keep})
+
+def apply_hard_filters(df, pledge_map):
+    tmp = df.apply(lambda r:_hard_check(r, pledge_map), axis=1)
+    df["防坑标签"] = tmp["防坑标签"]; df["_keep"] = tmp["_keep"]
+    return df[df["_keep"]].drop(columns=["_keep"]).reset_index(drop=True)
+
+# ======================== 短线势能与量能（用于刺客仓） ========================
+def compute_short_power(row, main_sectors, zt_pool, zha_ban_rate):
+    score = 0.0
+    sec = str(row.get("名称",""))[:2]
+    if any(s["板块名"]==sec for s in (main_sectors or [])): score+=15
+    if zha_ban_rate>40: score-=15
+    chg = row.get("涨跌幅%",0) or 0
+    if chg>sec_score(row, main_sectors)+2: score+=10  # 简化
+    # 龙头识别简化
+    lb = 0
+    for z in (zt_pool or []):
+        if z["代码"]==row["代码"]: lb = z.get("连板数",0); break
+    if lb>=2: score+=5
+    return min(score,100)
+
+def sec_score(row, main_sectors):
+    """获取板块平均涨幅（简化）"""
+    sec = str(row.get("名称",""))[:2]
+    for s in (main_sectors or []):
+        if s["板块名"]==sec: return s["平均涨幅"]
+    return 0
+
+def classify_volume_phase(row):
+    vol_ratio = row.get("量比_K",1) or 1
+    chg = row.get("涨跌幅%",0) or 0
+    ret20 = row.get("近20日涨幅%",0) or 0
+    turnover = row.get("换手率%",0) or 0
+    if ret20>30 and vol_ratio>2 and abs(chg)<1: return "高位滞涨量",-25
+    if turnover>15 and chg>3: return "分歧换手量",10
+    if vol_ratio>1.5 and chg>5: return "主升加速量",15
+    if vol_ratio>1.8 and chg>3: return "平台突破量",15
+    if vol_ratio<0.7 and chg<0: return "缩量回踩",10
+    return "普通量能",0
+
+def score_volume(row, phase, adj):
+    s = 50.0 + adj
+    amt = row.get("成交额亿",0) or 0
+    if amt>5: s+=20
+    elif amt>2: s+=10
+    vol_ratio = row.get("量比_K",1) or 1
+    if 1.8<=vol_ratio<=5: s+=15
+    return _clamp(s,0,100)
+
+# ======================== 分层逻辑 ========================
+def classify_position(row, above_ma60):
+    """返回仓位类型：核心仓/卫星仓/刺客仓/观察/剔除"""
+    sc = row.get("综合评分",0) or 0
+    rv = row.get("营收同比%",0) or 0
+    kxf = row.get("扣非净利润增速%",0) or 0
+    roe = row.get("ROE%",0) or 0
+    cf = str(row.get("经营现金流健康",""))
+    ma20_up = bool(row.get("_ma20_up",False))
+    ma_all_bull = bool(row.get("_ma_all_bull",False))
+
+    # 核心仓（阈值降至75）
+    if sc>=75 and rv>=15 and kxf>=15 and roe>=12 and cf!="危险":
+        return "核心仓"
+
+    # 卫星仓（阈值降至65）
+    if sc>=65 and ma20_up and ma_all_bull and rv>=15 and roe>=10:
+        return "卫星仓"
+
+    # 刺客仓：读取预计算的短线综合评分
+    short_comp = _f(row.get("短线综合评分", 0))
+    amount = row.get("成交额亿",0) or 0
+    turnover = row.get("换手率%",0) or 0
+    if short_comp>=65 and above_ma60 and amount>=3 and 5<=turnover<=20:
+        return "刺客仓"
+
+    if sc>=65: return "卫星仓"
+    if sc>=50: return "观察"
+    return "剔除"
+
+# ======================== AI点评生成 ========================
+def ai_comment(row):
+    name = row.get("名称","")
+    sector = str(row.get("名称",""))[:2]
+    rv = row.get("营收同比%",0) or 0
+    roe = row.get("ROE%",0) or 0
+    rsi = row.get("RSI14",50) or 50
+    phase = row.get("量能阶段","")
+    pos = row.get("仓位类型","")
+    chg = row.get("涨跌幅%",0) or 0
+
+    parts = []
+    # 基本面亮点
+    if rv>20: parts.append(f"营收高增{rv:.0f}%")
+    elif rv>0: parts.append(f"营收增长{rv:.0f}%")
+    if roe>20: parts.append(f"ROE {roe:.0f}%")
+    # 技术面
+    if 50<=rsi<=70: parts.append(f"RSI {rsi:.0f} 多头健康")
+    elif rsi>70: parts.append(f"RSI {rsi:.0f} 偏热")
+    # 量能阶段
+    if phase=="平台突破量": parts.append("放量突破平台")
+    elif phase=="分歧换手量": parts.append("分歧转一致")
+    elif phase=="主升加速量": parts.append("主升加速")
+    elif phase=="缩量回踩": parts.append("缩量回踩企稳")
+    # 操作建议
+    if pos=="刺客仓": parts.append("可刺客仓参与")
+    elif pos=="卫星仓": parts.append("可卫星仓分批")
+    elif pos=="核心仓": parts.append("可核心仓建仓")
+    else: parts.append("建议观察等待")
+
+    return f"{name}：{'，'.join(parts)}。"
+
+# ======================== HTML报告生成 ========================
+def generate_html_report(assassin, satellite, core, candidate_pool, mkt, zt_perf, zha_ban,
+                          tema_map=None, dtb_map=None, holder_map=None, lockup_map=None):
+    # 体温计计算
+    temp = max(0, min(100, (zt_perf+2)*15 + (100-zha_ban)*0.2 + mkt.get("above_ma60",True)*10))
+    temp_color = "#3498db" if temp<40 else ("#f39c12" if temp<70 else "#e74c3c")
+
+    # 雷达图数据准备
+    dimensions = ["短线势能","量能健康","基本面","趋势强度","筹码结构"]
+    avg_assassin = [np.mean([r.get("短线综合评分",50) for _,r in assassin.iterrows()]) if not assassin.empty else 50,
+                    np.mean([r.get("量能评分",50) for _,r in assassin.iterrows()]) if not assassin.empty else 50,
+                    np.mean([r.get("综合评分",50) for _,r in assassin.iterrows()]) if not assassin.empty else 50,
+                    np.mean([r.get("趋势强度得分",50) for _,r in assassin.iterrows()]) if not assassin.empty else 50,
+                    np.mean([r.get("筹码位置得分",50) for _,r in assassin.iterrows()]) if not assassin.empty else 50]
+    avg_sat = [np.mean([r.get("趋势强度得分",50) for _,r in satellite.iterrows()]) if not satellite.empty else 50,
+               np.mean([r.get("量能评分",50) for _,r in satellite.iterrows()]) if not satellite.empty else 50,
+               np.mean([r.get("综合评分",50) for _,r in satellite.iterrows()]) if not satellite.empty else 50,
+               np.mean([r.get("趋势强度得分",50) for _,r in satellite.iterrows()]) if not satellite.empty else 50,
+               np.mean([r.get("筹码位置得分",50) for _,r in satellite.iterrows()]) if not satellite.empty else 50]
+    avg_core = [np.mean([r.get("综合评分",50) for _,r in core.iterrows()]) if not core.empty else 50,
+                np.mean([r.get("筹码位置得分",50) for _,r in core.iterrows()]) if not core.empty else 50,
+                np.mean([r.get("综合评分",50) for _,r in core.iterrows()]) if not core.empty else 50,
+                np.mean([r.get("趋势强度得分",50) for _,r in core.iterrows()]) if not core.empty else 50,
+                np.mean([r.get("筹码位置得分",50) for _,r in core.iterrows()]) if not core.empty else 50]
+
+    tema_map   = tema_map   or {}
+    dtb_map    = dtb_map    or {}
+    holder_map = holder_map or {}
+    lockup_map = lockup_map or {}
+
+    def card(row, color):
+        name  = row.get("名称","")
+        code  = row.get("代码","")
+        pos   = row.get("仓位类型","")
+        score = _f(row.get("综合评分",0)) if pos!="刺客仓" else _f(row.get("短线综合评分",0))
+        roe   = row.get("ROE%",0) or 0
+        rv    = row.get("营收同比%",0) or 0
+        phase = row.get("量能阶段","")
+        sector= _sector_text(row)
+
+        # 基本面/技术评级
+        fund_score = min(100, roe/25*50 + rv/30*50)
+        fund_label, fund_color = rating_color(fund_score, [80,60,40,20], ["优秀","良好","一般","警惕","危险"])
+        tech_score = 70 if "突破" in str(phase) or "转一致" in str(phase) else (60 if "缩量" in str(phase) else 50)
+        tech_label, tech_color = rating_color(tech_score, [80,60,40,20], ["优秀","良好","一般","警惕","危险"])
+
+        # 🔥 龙虎榜图标
+        dtb = dtb_map.get(code,{})
+        dtb_icon = " 🔥" if dtb.get("count_30d",0)>0 else ""
+        dtb_tip = f"近30日上榜{dtb['count_30d']}次" if dtb.get("count_30d",0)>0 else ""
+
+        # 题材标签（刺客仓显示）
+        tema = tema_map.get(code,"")
+        tema_html = ""
+        if tema and pos=="刺客仓":
+            tags = [t.strip() for t in tema.replace("；",";").replace("，",";").split(";") if t.strip()][:3]
+            tema_html = "".join(f'<span class="tema-badge">{escape(t)}</span>' for t in tags)
+
+        strategy = str(row.get("策略信号","")).strip()
+        strategy_html = ""
+        if strategy:
+            strategy_tags = [t.strip() for t in strategy.split("+") if t.strip()]
+            strategy_html = "".join(f'<span class="strategy-badge">{escape(t)}</span>' for t in strategy_tags)
+
+        # 股东户数箭头（核心仓显示）
+        holder = holder_map.get(code,{})
+        holder_html = ""
+        if pos in ("核心仓","卫星仓") and holder:
+            ratio = holder.get("change_ratio",0)
+            arrow = "↓集中" if holder.get("declining_2") else ("↑分散" if ratio>0 else "→平稳")
+            hcolor = "#27ae60" if holder.get("declining_2") else ("#e74c3c" if ratio>0 else "#7f8c8d")
+            holder_html = f'<span style="color:{hcolor};font-size:0.8em;"> {arrow}{abs(ratio):.1f}%</span>'
+
+        # 解禁预警橙色边框
+        lockup = lockup_map.get(code,0)
+        border_style = f"border-left: 4px solid {color};"
+        if lockup>10:
+            border_style = f"border: 2px solid #e67e22; border-left: 4px solid {color};"
+
+        comment = ai_comment(row)
+        return f"""
+        <div class="stock-card" style="{border_style}">
+            <div class="stock-header">
+                <span class="stock-code">{escape(str(code))}</span>
+                <span class="stock-name">{_ths_name_link(code, name)}{dtb_icon}</span>
+                {f'<span class="dtb-tip">{dtb_tip}</span>' if dtb_tip else ''}
+                <span class="stock-score" style="color:{color};">{score:.1f}</span>
+            </div>
+            <div class="stock-sector">行业: {escape(str(sector))}{holder_html}
+              {f'<span style="color:#e67e22;font-size:0.8em;"> ⚠解禁{lockup:.0f}%</span>' if lockup>10 else ''}
+            </div>
+            <div class="ratings">
+                <span class="rating-badge" style="background:{fund_color};">基本面 {fund_label}</span>
+                <span class="rating-badge" style="background:{tech_color};">技术 {tech_label}</span>
+                <span class="phase-tag">{escape(str(phase or ''))}</span>
+                {tema_html}
+                {strategy_html}
+            </div>
+            <div class="ai-comment">💬 {escape(str(comment))}</div>
+        </div>"""
+
+    assassin_cards = "\n".join(card(row, "#e74c3c") for _, row in assassin.head(TOP_PER_SECTION).iterrows())
+    satellite_cards = "\n".join(card(row, "#2980b9") for _, row in satellite.head(TOP_PER_SECTION).iterrows())
+    core_cards = "\n".join(card(row, "#27ae60") for _, row in core.head(TOP_PER_SECTION).iterrows())
+    candidate_rows = ""
+    if not candidate_pool.empty:
+        candidate_rows = "<table><tr><th>代码</th><th>名称</th><th>综合评分</th><th>行业</th><th>涨跌幅</th><th>RSI</th><th>量能阶段</th><th>AI点评</th></tr>"
+        for _, r in candidate_pool.iterrows():
+            candidate_rows += (
+                f"<tr><td>{escape(str(r['代码']))}</td>"
+                f"<td>{_ths_name_link(r['代码'], r['名称'])}</td>"
+                f"<td>{_f(r.get('综合评分',0)):.1f}</td>"
+                f"<td>{escape(str(_sector_text(r)))}</td>"
+                f"<td>{_f(r.get('涨跌幅%',0)):+.2f}%</td>"
+                f"<td>{_f(r.get('RSI14',50)):.1f}</td>"
+                f"<td>{escape(str(r.get('量能阶段','')))}</td>"
+                f"<td>{escape(str(ai_comment(r)))}</td></tr>"
+            )
+        candidate_rows += "</table>"
+
+    html = f"""<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>选股报告 {TODAY}</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<style>
+body {{ font-family: 'Segoe UI', Roboto, sans-serif; background: #f5f7fa; margin: 0; padding: 20px; color: #2c3e50; }}
+.container {{ max-width: 1400px; margin: 0 auto; }}
+.header {{ text-align: center; padding: 20px; background: white; border-radius: 12px; margin-bottom: 20px; box-shadow: 0 2px 8px rgba(0,0,0,0.05); }}
+.header h1 {{ margin: 0; font-size: 2em; }}
+.mkt-temp {{ display: flex; align-items: center; justify-content: center; margin-top: 10px; }}
+.temp-bar {{ width: 300px; height: 20px; background: #ecf0f1; border-radius: 10px; overflow: hidden; margin: 0 10px; }}
+.temp-fill {{ height: 100%; width: {temp}%; background: {temp_color}; transition: width 0.5s; }}
+.chart-container {{ background: white; padding: 20px; border-radius: 12px; margin-bottom: 20px; box-shadow: 0 2px 8px rgba(0,0,0,0.05); }}
+.sections {{ display: flex; gap: 20px; margin-bottom: 20px; flex-wrap: wrap; }}
+.section {{ flex: 1; min-width: 350px; background: white; border-radius: 12px; padding: 20px; box-shadow: 0 2px 8px rgba(0,0,0,0.05); }}
+.section-title {{ font-size: 1.5em; font-weight: bold; margin-bottom: 15px; display: flex; align-items: center; }}
+.avg-score {{ margin-left: 10px; font-size: 0.8em; color: #7f8c8d; }}
+.stock-card {{ background: #f8f9fa; border-radius: 8px; padding: 12px; margin-bottom: 10px; }}
+.stock-header {{ display: flex; align-items: baseline; gap: 10px; margin-bottom: 5px; }}
+.stock-code {{ font-family: monospace; font-size: 1.1em; color: #34495e; }}
+.stock-name {{ font-weight: bold; }}
+.stock-name a, .watch-section a {{ color: inherit; text-decoration: none; }}
+.stock-name a:hover, .watch-section a:hover {{ color: #2980b9; text-decoration: underline; }}
+.stock-score {{ margin-left: auto; font-size: 1.3em; font-weight: bold; }}
+.stock-sector {{ font-size: 0.85em; color: #7f8c8d; }}
+.ratings {{ margin: 8px 0; display: flex; gap: 6px; flex-wrap: wrap; }}
+.rating-badge {{ color: white; padding: 2px 8px; border-radius: 4px; font-size: 0.8em; }}
+.phase-tag {{ background: #bdc3c7; color: white; padding: 2px 8px; border-radius: 4px; font-size: 0.8em; }}
+.tema-badge {{ background: #8e44ad; color: white; padding: 2px 8px; border-radius: 4px; font-size: 0.78em; }}
+.strategy-badge {{ background: #16a085; color: white; padding: 2px 8px; border-radius: 4px; font-size: 0.78em; }}
+.dtb-tip {{ font-size: 0.75em; color: #e67e22; }}
+.ai-comment {{ font-size: 0.85em; color: #2c3e50; margin-top: 5px; }}
+.watch-section {{ background: white; border-radius: 12px; padding: 20px; box-shadow: 0 2px 8px rgba(0,0,0,0.05); margin-bottom: 20px; }}
+.watch-section table {{ width: 100%; border-collapse: collapse; }}
+.watch-section th, .watch-section td {{ border: 1px solid #ecf0f1; padding: 8px; text-align: left; }}
+.risk-brief {{ background: white; border-radius: 12px; padding: 20px; box-shadow: 0 2px 8px rgba(0,0,0,0.05); line-height: 1.8; }}
+</style>
+</head>
+<body>
+<div class="container">
+  <div class="header">
+    <h1>📈 A股智能选股报告</h1>
+    <p>{TODAY} | 市场情绪温度计</p>
+    <div class="mkt-temp">
+      <span>❄️ 冰点</span>
+      <div class="temp-bar"><div class="temp-fill"></div></div>
+      <span>🔥 沸腾</span>
+      <span style="margin-left:10px;">{temp:.0f}°C</span>
+    </div>
+  </div>
+  <div class="chart-container">
+    <canvas id="radarChart" width="400" height="400"></canvas>
+  </div>
+  <div class="sections">
+    <div class="section" style="border-top: 3px solid #e74c3c;">
+      <div class="section-title">🔴 刺客仓 Top5<span class="avg-score">均分 {np.mean([r['短线综合评分'] for _,r in assassin.head(TOP_PER_SECTION).iterrows()]) if not assassin.empty else 0:.1f}</span></div>
+      {assassin_cards if not assassin.empty else '<p>今日无符合刺客仓标的</p>'}
+    </div>
+    <div class="section" style="border-top: 3px solid #2980b9;">
+      <div class="section-title">🔵 卫星仓 Top5<span class="avg-score">均分 {np.mean([r['趋势强度得分'] for _,r in satellite.head(TOP_PER_SECTION).iterrows()]) if not satellite.empty else 0:.1f}</span></div>
+      {satellite_cards if not satellite.empty else '<p>今日无符合卫星仓标的</p>'}
+    </div>
+    <div class="section" style="border-top: 3px solid #27ae60;">
+      <div class="section-title">🟢 核心仓 Top5<span class="avg-score">均分 {np.mean([r['综合评分'] for _,r in core.head(TOP_PER_SECTION).iterrows()]) if not core.empty else 0:.1f}</span></div>
+      {core_cards if not core.empty else '<p>今日无符合核心仓标的</p>'}
+    </div>
+  </div>
+  <div class="watch-section">
+    <h3> 候选池</h3>
+    {candidate_rows if not candidate_pool.empty else '<p>今日无候选池股票</p>'}
+  </div>
+  <div class="risk-brief">
+    <h3>🛡️ 风控简报</h3>
+    <p>市场环境：{'多头' if mkt.get('above_ma60',True) else '空头'}，昨日涨停表现 {zt_perf:+.1f}%，炸板率 {zha_ban:.0f}%</p>
+    <p>建议总仓位 ≤ 70%，三仓各保留 5 只候选，按信号强弱分批执行。</p>
+    <p>单笔止损不超过 -2%，连续亏损两笔请减半仓位，三笔暂停刺客仓操作。</p>
+  </div>
+</div>
+<script>
+const ctx = document.getElementById('radarChart').getContext('2d');
+new Chart(ctx, {{
+    type: 'radar',
+    data: {{
+        labels: {dimensions},
+        datasets: [
+            {{ label: '刺客仓', data: {avg_assassin}, borderColor: '#e74c3c', backgroundColor: 'rgba(231,76,60,0.1)' }},
+            {{ label: '卫星仓', data: {avg_sat}, borderColor: '#2980b9', backgroundColor: 'rgba(41,128,185,0.1)' }},
+            {{ label: '核心仓', data: {avg_core}, borderColor: '#27ae60', backgroundColor: 'rgba(39,174,96,0.1)' }}
+        ]
+    }},
+    options: {{ responsive: true, scales: {{ r: {{ min: 0, max: 100 }} }} }}
+}});
+</script>
+</body>
+</html>"""
+    return html
+
+# ======================== 短线得分预计算 ========================
+def _precompute_short(df, main_sectors, zt_pool, zha_ban):
+    def _row(row):
+        sp = compute_short_power(row, main_sectors, zt_pool, zha_ban)
+        vp, va = classify_volume_phase(row)
+        vs = score_volume(row, vp, va)
+        return pd.Series({
+            "短线势能评分": sp, "量能阶段": vp,
+            "量能评分": vs, "短线综合评分": round(sp*0.5 + vs*0.3 + 50*0.2, 1)
+        })
+    ss = df.apply(_row, axis=1)
+    return pd.concat([df.reset_index(drop=True), ss.reset_index(drop=True)], axis=1)
+
+def _num_series(df, col, default=0):
+    if col in df.columns:
+        return pd.to_numeric(df[col], errors="coerce").fillna(default)
+    return pd.Series(default, index=df.index)
+
+def _ths_name_link(code, name):
+    code = str(code).zfill(6)
+    return (f'<a href="https://stockpage.10jqka.com.cn/{escape(code)}/" '
+            f'target="_blank" rel="noopener noreferrer">{escape(str(name))}</a>')
+
+def _sector_text(row):
+    sector = str(row.get("行业","")).strip()
+    if sector:
+        return sector
+    tag = str(row.get("题材标签","")).strip()
+    if tag:
+        return tag.split(";")[0].split("；")[0].split(",")[0].split("，")[0][:12]
+    return str(row.get("名称",""))[:4]
+
+def _take_exclusive(pool, selected_codes, count):
+    if pool.empty:
+        return pool.head(0).copy()
+    picked = pool[~pool["代码"].isin(selected_codes)].head(count).copy()
+    selected_codes.update(picked["代码"].astype(str).tolist())
+    return picked
+
+def _fill_from_observation(current, source, selected_codes, count, sort_col):
+    need = count - len(current)
+    if need <= 0:
+        return current
+    extra = (source[~source["代码"].isin(selected_codes)]
+             .sort_values(sort_col, ascending=False)
+             .head(need)
+             .copy())
+    selected_codes.update(extra["代码"].astype(str).tolist())
+    return pd.concat([current, extra], ignore_index=True).drop_duplicates("代码")
+
+def select_exclusive_positions(df):
+    """三仓独立筛选后互斥；不足时从观察池按对应排序字段补位。"""
+    if df.empty:
+        empty = df.copy()
+        return empty, empty, empty, empty
+
+    d = df.copy()
+    d["代码"] = d["代码"].astype(str).str.zfill(6)
+    d["仓位类型"] = "观察"
+
+    turnover = _num_series(d, "换手率%")
+    amount = _num_series(d, "成交额亿")
+    spot_vol_ratio = _num_series(d, "量比")
+    k_vol_ratio = _num_series(d, "量比_K", 1)
+    vol_ratio = spot_vol_ratio.where(spot_vol_ratio > 0, k_vol_ratio)
+    ret20 = _num_series(d, "近20日涨幅%")
+    revenue = _num_series(d, "营收同比%")
+    roe = _num_series(d, "ROE%")
+    kxf = _num_series(d, "扣非净利润增速%")
+    dtb_veto = d["_dtb_assassin_veto"].fillna(False).astype(bool) if "_dtb_assassin_veto" in d.columns else pd.Series(False, index=d.index)
+    ma20_up = d["_ma20_up"].fillna(False).astype(bool) if "_ma20_up" in d.columns else pd.Series(False, index=d.index)
+
+    assassin_pool = d[
+        (turnover >= 5) & (turnover <= 20) &
+        (vol_ratio > 1.5) &
+        (amount > 2) &
+        (~dtb_veto)
+    ].sort_values("短线综合评分", ascending=False)
+
+    satellite_pool = d[
+        ma20_up &
+        (ret20 >= 10) & (ret20 <= 35)
+    ].sort_values("趋势强度得分", ascending=False)
+
+    core_pool = d[
+        (revenue > 15) &
+        (roe > 12) &
+        (kxf > 15)
+    ].sort_values("综合评分", ascending=False)
+
+    selected_codes = set()
+    core = _take_exclusive(core_pool, selected_codes, TOP_PER_SECTION)
+    satellite = _take_exclusive(satellite_pool, selected_codes, TOP_PER_SECTION)
+    assassin = _take_exclusive(assassin_pool, selected_codes, TOP_PER_SECTION)
+
+    observation = d[(d["综合评分"] >= 45)].copy()
+    core = _fill_from_observation(core, observation, selected_codes, TOP_PER_SECTION, "综合评分")
+    satellite = _fill_from_observation(satellite, observation, selected_codes, TOP_PER_SECTION, "趋势强度得分")
+    assassin = _fill_from_observation(assassin, observation, selected_codes, TOP_PER_SECTION, "短线综合评分")
+
+    core["仓位类型"] = "核心仓"
+    satellite["仓位类型"] = "卫星仓"
+    assassin["仓位类型"] = "刺客仓"
+
+    selected_codes = set(pd.concat([core, satellite, assassin], ignore_index=True)["代码"].astype(str))
+    candidate_pool = (d[(d["综合评分"] >= 45) & ~d["代码"].isin(selected_codes)]
+                      .sort_values("综合评分", ascending=False)
+                      .head(10)
+                      .copy())
+    candidate_pool["仓位类型"] = "候选池"
+    return assassin, satellite, core, candidate_pool
+
+# ======================== 主流程 ========================
+def main():
+    t0 = time.time()
+    print(f"\n{'='*70}\n  A股三层分级选股系统 v3.1  {TODAY}\n  数据源: tdxpy + 腾讯财经 + 东财datacenter\n{'='*70}")
+
+    # 1. 行情与基础过滤
+    print("[NET] 获取全市场A股代码（tdxpy TCP）...")
+    codes_markets = fetch_stock_codes()
+    print(f"  A股代码 {len(codes_markets)} 个")
+    df = build_base_df(codes_markets)
+    if df.empty: raise RuntimeError("无有效股票")
+
+    # 2. 财务数据
+    print("[NET] 东财 datacenter 拉财务数据...")
+    fin_map = fetch_financial_data()
+    for col in ["营收同比%","净利润同比%","扣非净利润增速%","ROE%","每股收益"]:
+        df[col] = df["代码"].map(lambda c: fin_map.get(c,{}).get(col,0)).fillna(0)
+    df["经营现金流健康"] = df["代码"].map(lambda c: fin_map.get(c,{}).get("经营现金流健康","无数据"))
+    df["_cf_danger"] = df["代码"].map(lambda c: fin_map.get(c,{}).get("_cf_danger",False))
+    df["_declining"] = df["代码"].map(lambda c: fin_map.get(c,{}).get("_declining",False))
+
+    # 3. 质押
+    print("[NET] 拉取大股东质押数据...")
+    pledge_map = fetch_pledge_data()
+    print(f"  质押数据 {len(pledge_map)} 只")
+
+    # 4. 市场环境
+    print("[NET] 获取市场环境（上证指数 MA60）...")
+    mkt = fetch_market_env()
+    above_ma60 = mkt.get("above_ma60", True)
+    mkt_str = "多头市场(三层全开)" if above_ma60 else "空头市场(刺客仓关闭)"
+    print(f"  上证 {mkt.get('price',0):.0f} / MA60 {mkt.get('ma60',0):.0f} → {mkt_str}")
+
+    # 5. 涨停板与炸板率
+    print("[NET] 获取昨日涨停表现...")
+    zt_pool = fetch_zt_pool()
+    if zt_pool:
+        total_zt = len(zt_pool)
+        zha_cnt = sum(1 for z in zt_pool if z.get("炸板次数",0)>0)
+        zha_ban = round(zha_cnt/total_zt*100, 1)
+        avg_lb = np.mean([z.get("连板数",1) for z in zt_pool])
+        zt_perf = round((avg_lb-1)*2, 1)  # 连板>1近似续板盈利
+    else:
+        zha_ban, zt_perf = 0.0, 0.0
+    print(f"  涨停今日均涨跌: {zt_perf:+.2f}%  炸板率: {zha_ban:.1f}%")
+    print(f"  今日涨停池: {len(zt_pool)} 只")
+
+    # 6. 初步成长性得分（全量进入趋势计算）
+    print("[CALC] 计算初步成长性得分...")
+    df["成长性得分"] = df.apply(growth_score_prelim, axis=1)
+    avg_g = df["成长性得分"].mean()
+    print(f"  均分 {avg_g:.1f} / 100")
+    df_pre = df.nlargest(PRE_N, "成长性得分").copy()
+    print(f"  全量 {len(df_pre)} 只进入趋势计算")
+
+    # 7. K线趋势
+    print(f"[TREND] 计算趋势强度（{len(df_pre)} 只，{MAX_WORKERS} 线程）...")
+    trend_map = batch_trend(list(zip(df_pre["代码"], df_pre["market"])))
+    for col in ["趋势强度得分","ma20","ma60","MA20状态","MACD状态","距MA20%",
+                "近5日涨幅%","近20日涨幅%","RSI14","量比_K",
+                "_above_ma20","_ma20_up","_ma_all_bull","_macd_golden","_vol_ratio","_rsi14","_bars"]:
+        df_pre[col] = df_pre["代码"].map(lambda c: trend_map.get(c,{}).get(col))
+    df_pre["趋势强度得分"] = pd.to_numeric(df_pre["趋势强度得分"], errors="coerce").fillna(0)
+    for col in ["_above_ma20","_ma20_up","_ma_all_bull","_macd_golden"]:
+        df_pre[col] = df_pre[col].fillna(False).astype(bool)
+    df_pre["_rsi14"] = pd.to_numeric(df_pre["_rsi14"], errors="coerce").fillna(50)
+    df_pre["_vol_ratio"] = pd.to_numeric(df_pre["_vol_ratio"], errors="coerce").fillna(1.0)
+    rps_map, rps_high_map = compute_rps_maps(df_pre)
+    df_pre["_rps_pct"] = df_pre["代码"].map(lambda c: rps_map.get(c, 0)).fillna(0)
+    df_pre["_rps_high"] = df_pre["代码"].map(lambda c: rps_high_map.get(c, 0)).fillna(0)
+
+    # 8. 筹码（Top CHIP_N进入）
+    df_pre["_mid"] = df_pre["成长性得分"]*0.5 + df_pre["趋势强度得分"]*0.5
+    chip_input = df_pre.nlargest(CHIP_N, "_mid").copy()
+    print(f"[CHIP] 计算筹码位置（{len(chip_input)} 只，{MAX_WORKERS} 线程）...")
+    chip_map = batch_chip(list(zip(chip_input["代码"], chip_input["流通市值亿"])))
+    for col in ["筹码位置得分","20日主力净流入万","5日主力净流入万","_net20","_net5","_ratio"]:
+        chip_input[col] = chip_input["代码"].map(lambda c: chip_map.get(c,{}).get(col))
+    chip_input["筹码位置得分"] = pd.to_numeric(chip_input["筹码位置得分"], errors="coerce").fillna(50)
+    df_chip = chip_input.copy()
+
+    # 9. 硬排雷
+    before_filter = len(df_chip)
+    df_chip = apply_hard_filters(df_chip, pledge_map)
+    print(f"[FILTER] 硬过滤: {before_filter} → {len(df_chip)} 只（剔除 {before_filter-len(df_chip)} 只）")
+
+    # 10. 主线板块（涨停板集中度）
+    main_sectors = []
+    if zt_pool:
+        sector_counts = defaultdict(int)
+        for z in zt_pool:
+            if z.get("板块"): sector_counts[z["板块"][:2]] += 1
+        top_secs = sorted(sector_counts, key=sector_counts.get, reverse=True)[:3]
+        main_sectors = [{"板块名": s, "平均涨幅": 0} for s in top_secs]
+
+    # 11. 预计算短线得分
+    df_chip = _precompute_short(df_chip, main_sectors, zt_pool, zha_ban)
+
+    # 12. 五维评分
+    print("[SCORE] 计算五维评分...")
+    scores = df_chip.apply(score_five_dim, axis=1)
+    for col in scores.columns: df_chip[col] = scores[col]
+    df_chip["五维评分"] = df_chip["综合评分"]
+
+    print("[SCORE] 计算策略信号加分...")
+    private_codes = fetch_private_placement_codes_cached()
+    signals = df_chip.apply(lambda r: compute_strategy_signals(r, private_codes), axis=1)
+    for col in signals.columns: df_chip[col] = signals[col]
+    df_chip["策略加分"] = pd.to_numeric(df_chip["策略加分"], errors="coerce").fillna(0).clip(0, 20)
+    df_chip["综合评分"] = (df_chip["五维评分"] + df_chip["策略加分"]).clip(upper=100).round(1)
+
+    # 13. 生成较宽候选宇宙，后续再按三仓独立条件互斥选出 5+5+5
+    df_chip["初始仓位类型"] = df_chip.apply(lambda r: classify_position(r, above_ma60), axis=1)
+    df_chip["仓位类型"] = df_chip["初始仓位类型"]
+    candidate_frames = [
+        df_chip[df_chip["综合评分"] >= 45].nlargest(180, "综合评分"),
+        df_chip.nlargest(80, "短线综合评分"),
+        df_chip.nlargest(80, "趋势强度得分"),
+    ]
+    df_final = (pd.concat(candidate_frames, ignore_index=True)
+                .drop_duplicates("代码")
+                .reset_index(drop=True))
+    print(f"  评分完成，候选宇宙 {len(df_final)} 只（含综合评分45+、短线/趋势补充池）")
+
+    # 14. 富集信息（仅对最终候选股）
+    final_codes = df_final["代码"].tolist()
+    print(f"[ENRICH] 获取富集数据（{len(final_codes)} 只）...")
+
+    print("  [ENRICH] 同花顺热点题材...")
+    tema_map = fetch_ths_hot_tags()
+
+    print("  [ENRICH] 龙虎榜近30日...")
+    dtb_map = fetch_dragon_tiger_30d(final_codes, TODAY)
+    print(f"    上榜: {len(dtb_map)} 只")
+
+    print("  [ENRICH] 股东户数变化...")
+    holder_map = fetch_holder_change(final_codes)
+    print(f"    覆盖: {len(holder_map)} 只")
+
+    print("  [ENRICH] 解禁预警30日...")
+    lockup_map = fetch_lockup_30d(final_codes, TODAY)
+    lockup_warn = sum(1 for v in lockup_map.values() if v>10)
+    print(f"    预警（>10%）: {lockup_warn} 只")
+
+    # 附加富集字段到DataFrame
+    df_final["题材标签"] = df_final["代码"].map(lambda c: tema_map.get(c,""))
+    df_final["近30日上榜次数"] = df_final["代码"].map(lambda c: dtb_map.get(c,{}).get("count_30d",0))
+    df_final["近5日机构净买入万"] = df_final["代码"].map(lambda c: dtb_map.get(c,{}).get("net_5d_wan",0))
+    df_final["股东户数环比%"] = df_final["代码"].map(lambda c: holder_map.get(c,{}).get("change_ratio",None))
+    df_final["未来30日解禁%"] = df_final["代码"].map(lambda c: lockup_map.get(c,0))
+    df_final["_dtb_assassin_veto"] = df_final["近5日机构净买入万"] < -1000
+
+    # 解禁>20% 硬排雷
+    df_final = df_final[df_final["未来30日解禁%"] <= 20].copy()
+
+    # 15. 分仓提取
+    assassin, satellite, core, candidate_pool = select_exclusive_positions(df_final)
+
+    # 16. 保存CSV
+    save_cols = ["代码","名称","现价","涨跌幅%","市盈率","市净率","总市值亿","流通市值亿",
+                 "换手率%","营收同比%","扣非净利润增速%","ROE%","每股收益",
+                 "五维评分","综合评分","策略信号","策略加分","趋势强度得分","筹码位置得分","MA20状态","MACD状态",
+                 "RSI14","量比_K","近20日涨幅%","20日主力净流入万","5日主力净流入万",
+                 "题材标签","近30日上榜次数","近5日机构净买入万","股东户数环比%","未来30日解禁%",
+                 "短线综合评分","量能阶段","仓位类型","防坑标签"]
+    all_selected = pd.concat([assassin, satellite, core, candidate_pool]).drop_duplicates(subset="代码")
+    existing_cols = [c for c in save_cols if c in all_selected.columns]
+    all_selected[existing_cols].to_csv(OUTPUT_CSV, index=False, encoding="utf-8-sig")
+    print(f"\n[CSV] 结果保存至 {OUTPUT_CSV}  ({len(all_selected)} 只)")
+
+    # 17. 生成HTML
+    html = generate_html_report(assassin, satellite, core, candidate_pool, mkt, zt_perf, zha_ban,
+                                 tema_map=tema_map, dtb_map=dtb_map,
+                                 holder_map=holder_map, lockup_map=lockup_map)
+    with open(HTML_REPORT, "w", encoding="utf-8") as f:
+        f.write(html)
+    print(f"[HTML] 报告保存至 {HTML_REPORT}")
+
+    # 18. 仓位汇总
+    elapsed = time.time() - t0
+    print(f"\n{'='*50}")
+    print(f"  仓位汇总  [{'多头' if above_ma60 else '空头'}市场]")
+    print(f"{'='*50}")
+    print(f"  刺客仓  {len(assassin):3d} 只")
+    print(f"  卫星仓  {len(satellite):3d} 只")
+    print(f"  核心仓  {len(core):3d} 只")
+    print(f"  候选池  {len(candidate_pool):3d} 只")
+    print(f"\n[TIME] 总耗时 {elapsed:.0f} 秒")
+
+if __name__ == "__main__":
+    main()

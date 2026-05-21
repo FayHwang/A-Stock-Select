@@ -1,0 +1,19 @@
+__pycache__/
+.venv/
+venv/
+.env
+*.pyc
+*.log
+.DS_Store
+node_modules/
+dist/
+build/
+data/raw/
+临时文件/
+
+# Local assistant/editor settings
+.claude/
+
+# Runtime caches and local trading data
+private_placement_cache.json
+trade_log.json
