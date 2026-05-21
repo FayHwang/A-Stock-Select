@@ -30,6 +30,7 @@ OUTPUT_CSV = os.path.join(SCRIPT_DIR, f"选股结果_{TODAY}.csv")
 HTML_REPORT = os.path.join(SCRIPT_DIR, f"选股报告_{TODAY}.html")
 TRADE_LOG = os.path.join(SCRIPT_DIR, "trade_log.json")
 PRIVATE_PLACEMENT_CACHE = os.path.join(SCRIPT_DIR, "private_placement_cache.json")
+INDUSTRY_MAP_FILE = os.path.join(SCRIPT_DIR, "industry_map.json")
 
 MIN_MCAP = 10          # 最小总市值（亿）
 MAX_WORKERS = 12
@@ -157,7 +158,7 @@ def fetch_tencent_batch(pairs, batch=80):
                     "流通市值亿": _f(vals[45]), "换手率%": _f(vals[38]),
                     "涨跌幅%": _f(vals[32]), "成交额亿": _f(vals[37])/10000,
                     "量比": _f(vals[49]), "最高": _f(vals[41]), "最低": _f(vals[42]),
-                    "开盘": _f(vals[5]),
+                    "开盘": _f(vals[5]), "收盘价": _f(vals[3]),
                 }
             except: continue
         time.sleep(0.05)
@@ -691,6 +692,68 @@ def fetch_private_placement_codes_cached():
         print(f"  [WARN] 定增缓存写入失败: {e}")
     return set(str(c).zfill(6) for c in codes)
 
+def load_manual_industry_map():
+    if not os.path.exists(INDUSTRY_MAP_FILE):
+        return {}
+    try:
+        with open(INDUSTRY_MAP_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return {str(k).zfill(6): str(v).strip() for k, v in data.items() if str(v).strip()}
+    except Exception as e:
+        print(f"  [WARN] 行业映射读取失败: {e}")
+        return {}
+
+def _extract_industry_from_info(df):
+    if df is None or df.empty:
+        return ""
+    try:
+        if {"item", "value"}.issubset(df.columns):
+            for _, row in df.iterrows():
+                item = str(row.get("item", ""))
+                if "行业" in item:
+                    return str(row.get("value", "")).strip()
+        if {"项目", "值"}.issubset(df.columns):
+            for _, row in df.iterrows():
+                item = str(row.get("项目", ""))
+                if "行业" in item:
+                    return str(row.get("值", "")).strip()
+        for col in df.columns:
+            if "行业" in str(col):
+                val = str(df[col].dropna().astype(str).head(1).iloc[0]).strip()
+                if val:
+                    return val
+    except:
+        return ""
+    return ""
+
+def fetch_industry_map(codes):
+    """返回 {code: industry}。手工映射优先，自动获取失败时使用“待补充行业”。"""
+    manual = load_manual_industry_map()
+    codes = [str(c).zfill(6) for c in codes]
+    result = {c: manual.get(c, "") for c in codes if manual.get(c, "")}
+    missing = [c for c in codes if c not in result]
+    if not missing:
+        return result
+
+    try:
+        import akshare as ak
+    except Exception as e:
+        print(f"  [WARN] akshare不可用，行业字段使用占位: {e}")
+        return {c: result.get(c) or "待补充行业" for c in codes}
+
+    def _one(code):
+        try:
+            df = ak.stock_individual_info_em(symbol=code)
+            industry = _extract_industry_from_info(df)
+            return code, industry or "待补充行业"
+        except:
+            return code, "待补充行业"
+
+    with ThreadPoolExecutor(max_workers=min(MAX_WORKERS, 8)) as ex:
+        for code, industry in ex.map(_one, missing):
+            result[code] = industry
+    return {c: result.get(c) or "待补充行业" for c in codes}
+
 def compute_strategy_signals(row, private_codes):
     labels, bonus = [], 0
 
@@ -901,8 +964,188 @@ def ai_comment(row):
 
     return f"{name}：{'，'.join(parts)}。"
 
+TAG_EXPLANATIONS = {
+    "危险": {"why":"评分或风控指标落入高风险区间。", "conditions":"基本面/技术温度低于系统阈值，或出现明显风险标签。", "logic":"用于提醒先排雷再研究，避免只看单一高分。", "position":"降低仓位优先级，通常不作为主动买入依据。", "effect":"风险提示/减分项"},
+    "良好": {"why":"指标处于可接受但未到极强的区间。", "conditions":"基本面或技术评分达到良好阈值。", "logic":"说明该维度支持入池，但仍需结合趋势、量能和风险标签。", "position":"可作为对应仓位的辅助确认。", "effect":"加分项"},
+    "优秀": {"why":"指标处于系统定义的强势区间。", "conditions":"基本面或技术评分达到优秀阈值。", "logic":"表示该维度质量较高，增强候选优先级。", "position":"有助于提升核心仓/卫星仓配置权重。", "effect":"加分项"},
+    "一般": {"why":"指标没有明显优势，也未触发重大风险。", "conditions":"评分落在中性区间。", "logic":"作为中性提示，需要等待更多确认。", "position":"适合观察，不宜单独作为建仓依据。", "effect":"中性提示"},
+    "警惕": {"why":"部分指标接近风险阈值。", "conditions":"评分偏低、估值/量能/趋势不够稳。", "logic":"提醒降低预期并继续核实。", "position":"降低仓位或等待二次确认。", "effect":"风险提示"},
+    "核心仓": {"why":"股票满足核心成长股筛选或由观察池补位进入核心展示区。", "conditions":"重点看营收、ROE、扣非增速和综合评分。", "logic":"偏基本面和长期成长质量。", "position":"对应3-12个月配置思路。", "effect":"仓位分类"},
+    "卫星仓": {"why":"股票满足趋势成长筛选或由观察池补位进入卫星展示区。", "conditions":"重点看MA20向上、近20日涨幅、趋势强度。", "logic":"跟随中期趋势，同时保留成长筛选。", "position":"对应1-3个月趋势跟踪。", "effect":"仓位分类"},
+    "刺客仓": {"why":"股票满足短线活跃度筛选或由观察池补位进入刺客展示区。", "conditions":"重点看换手率、量比、成交额和短线综合评分。", "logic":"捕捉3-7日短线弹性。", "position":"小仓位、快进快出、严格止损。", "effect":"仓位分类"},
+    "短线趋势股": {"why":"短线成交活跃，适合按刺客仓观察。", "conditions":"换手率5%-20%、量比>1.5、成交额>2亿等。", "logic":"从短线势能和量能确认交易弹性。", "position":"建议仓位类型：刺客仓。", "effect":"候选层级"},
+    "趋势成长股": {"why":"中期趋势处于上行阶段。", "conditions":"MA20向上、近20日涨幅10%-35%等。", "logic":"用趋势强度筛出1-3个月跟踪标的。", "position":"建议仓位类型：卫星仓。", "effect":"候选层级"},
+    "核心成长股": {"why":"基本面质量满足核心成长要求。", "conditions":"营收>15%、ROE>12%、扣非>15%。", "logic":"用财务质量和综合评分筛长期候选。", "position":"建议仓位类型：核心仓。", "effect":"候选层级"},
+    "观察": {"why":"达到最低观察分，但未满足三仓核心条件。", "conditions":"综合评分达到观察阈值或进入补充池。", "logic":"保留跟踪，不直接视为买入信号。", "position":"等待趋势、量能或基本面进一步确认。", "effect":"中性提示"},
+    "剔除": {"why":"未达到候选要求或触发硬风险。", "conditions":"评分不足、连续下滑、解禁/质押等风险可能触发。", "logic":"用于减少高风险样本进入交易池。", "position":"不建议进入当日操作池。", "effect":"风险提示"},
+    "海龟突破": {"why":"收盘价突破前20日高点并有成交额确认。", "conditions":"收盘价>前20日最高点、成交额>2亿、实体阳线。", "logic":"经典突破跟随逻辑，过滤无量假突破。", "position":"卫星仓/核心仓加分，也可作为突破观察。", "effect":"加分项"},
+    "RPS强势": {"why":"横向涨幅排名靠前且接近阶段高点。", "conditions":"可用K线窗口涨幅排名前10%，收盘价在窗口高点90%以上。", "logic":"寻找市场相对强势股。", "position":"刺客仓/卫星仓加分。", "effect":"加分项"},
+    "定增利好": {"why":"近期存在定向增发公告。", "conditions":"akshare定增数据近7日内命中。", "logic":"跟踪资本运作或项目融资事件。", "position":"核心仓/卫星仓加分，仍需核实公告质量。", "effect":"加分项"},
+    "金叉放量": {"why":"短均线上穿中期均线且量能确认。", "conditions":"MA5上穿MA20，成交量>20日均量1.5倍。", "logic":"趋势拐点叠加资金活跃。", "position":"卫星仓加分。", "effect":"加分项"},
+    "涨停洗盘": {"why":"涨停后回落但关键支撑未破。", "conditions":"昨日涨停，今日收阴不破昨收，且放量。", "logic":"强势股分歧整理后的短线观察信号。", "position":"刺客仓加分。", "effect":"加分项"},
+    "旗形整理": {"why":"大涨后高位窄幅缩量整理。", "conditions":"40日涨幅>60%，近10日振幅<15%，今日缩量。", "logic":"强趋势后的整理延续形态。", "position":"刺客仓/卫星仓加分。", "effect":"加分项"},
+    "错杀低吸": {"why":"上升趋势中出现放量跌停。", "conditions":"MA20>MA60，今日跌停且成交量>20日均量2倍。", "logic":"识别趋势内极端杀跌后的左侧观察机会。", "position":"候选池加分，左侧低吸需严格风控。", "effect":"加分项/风险提示"},
+    "筹码风险": {"why":"筹码位置或资金流指标偏弱。", "conditions":"筹码位置得分低于45或主力资金持续流出。", "logic":"提醒股价即使有题材也可能缺乏资金承接。", "position":"降低仓位或等待资金回流。", "effect":"风险提示"},
+    "放量突破": {"why":"量能阶段显示突破或加速。", "conditions":"量比放大且涨幅/平台突破条件成立。", "logic":"用成交量确认价格突破有效性。", "position":"刺客仓/卫星仓的辅助加分信号。", "effect":"加分项"},
+    "趋势回踩": {"why":"趋势中出现缩量回调。", "conditions":"缩量回踩或价格接近关键均线。", "logic":"观察趋势股回踩后的低吸机会。", "position":"适合等待确认后小仓试错。", "effect":"中性偏机会"},
+    "高位滞涨量": {"why":"涨幅较高后放量但价格不再上攻。", "conditions":"近20日涨幅较大、量比高、当日涨幅弱。", "logic":"可能出现分歧或派发。", "position":"刺客仓需降权或回避。", "effect":"风险提示"},
+    "分歧换手量": {"why":"高换手伴随上涨，资金分歧较大。", "conditions":"换手率高且涨幅较强。", "logic":"短线资金换手充分，但波动会放大。", "position":"仅适合短线仓位。", "effect":"机会/风险并存"},
+    "主升加速量": {"why":"价格和量能同步加速。", "conditions":"量比>1.5且涨幅>5%。", "logic":"主升段动量确认。", "position":"刺客仓优先，注意追高风险。", "effect":"加分项"},
+    "平台突破量": {"why":"价格突破平台且量能放大。", "conditions":"量比>1.8且涨幅>3%。", "logic":"平台突破需要成交确认。", "position":"刺客仓/卫星仓辅助加分。", "effect":"加分项"},
+    "缩量回踩": {"why":"下跌或回调时成交缩小。", "conditions":"量比<0.7且当日下跌。", "logic":"抛压减轻，等待企稳确认。", "position":"观察或低吸候选。", "effect":"中性偏机会"},
+    "普通量能": {"why":"未触发显著放量或缩量结构。", "conditions":"量比和涨跌幅处于普通区间。", "logic":"量能没有提供额外确认。", "position":"仓位不因量能上调。", "effect":"中性提示"},
+    "无明显风险": {"why":"当前未触发系统风险标签。", "conditions":"防坑标签为空、筹码风险未触发。", "logic":"仅表示系统未识别明显风险，不代表无风险。", "position":"仍需人工复核公告和基本面。", "effect":"中性提示"},
+}
+
+def _tag_button(label, cls="tag-chip", context="", text=None, style=""):
+    label = str(label or "").strip()
+    if not label:
+        return ""
+    data_tag = escape(label, quote=True)
+    data_context = escape(str(context or ""), quote=True)
+    title = escape(f"点击查看「{label}」解释", quote=True)
+    style_attr = f' style="{style}"' if style else ""
+    return (f'<button type="button" class="{cls}" data-tag="{data_tag}" '
+            f'data-context="{data_context}" title="{title}"{style_attr}>{escape(str(text or label))}</button>')
+
+def _close_text(row):
+    close = _f(row.get("收盘价", row.get("现价", 0)), 0)
+    return f"{close:.2f}元" if close > 0 else "待更新"
+
+def _stock_identity_html(row):
+    code = str(row.get("代码","")).zfill(6)
+    name = str(row.get("名称",""))
+    return f'{_ths_name_link(code, name)} <span class="stock-meta">{escape(code)}｜收盘价：{escape(_close_text(row))}</span>'
+
+def _split_labels(value, sep="+"):
+    if value is None:
+        return []
+    text = str(value).replace("；", sep).replace(";", sep).replace("|", sep)
+    return [x.strip() for x in text.split(sep) if x.strip()]
+
+def risk_labels(row):
+    labels = _split_labels(row.get("防坑标签",""))
+    if _f(row.get("筹码位置得分", 50), 50) < 45:
+        labels.append("筹码风险")
+    if _f(row.get("未来30日解禁%", 0), 0) > 10:
+        labels.append(f"解禁{_f(row.get('未来30日解禁%',0)):.0f}%")
+    if not labels:
+        labels.append("无明显风险")
+    seen, out = set(), []
+    for label in labels:
+        if label not in seen:
+            seen.add(label)
+            out.append(label)
+    return out
+
+def risk_tags_html(row):
+    return "".join(_tag_button(label, "tag-chip risk-tag") for label in risk_labels(row))
+
+def strategy_tags_html(row):
+    labels = _split_labels(row.get("策略信号",""))
+    if str(row.get("量能阶段","")) in ("平台突破量", "主升加速量"):
+        labels.append("放量突破")
+    if str(row.get("量能阶段","")) == "缩量回踩":
+        labels.append("趋势回踩")
+    seen, out = set(), []
+    for label in labels:
+        if label not in seen:
+            seen.add(label)
+            out.append(_tag_button(label, "tag-chip strategy-badge"))
+    return "".join(out) if out else _tag_button("无策略触发", "tag-chip neutral-tag", context="今日未命中策略信号加分。")
+
+def _risk_label_text(row):
+    return "+".join(risk_labels(row))
+
+def _suggested_position_for_level(level):
+    return {
+        "短线趋势股": "刺客仓",
+        "趋势成长股": "卫星仓",
+        "核心成长股": "核心仓",
+        "观察": "观察",
+        "剔除": "剔除",
+    }.get(level, "观察")
+
+def infer_candidate_level(row):
+    pos = str(row.get("仓位类型",""))
+    if pos == "刺客仓": return "短线趋势股"
+    if pos == "卫星仓": return "趋势成长股"
+    if pos == "核心仓": return "核心成长股"
+    rv, roe, kxf = _f(row.get("营收同比%",0)), _f(row.get("ROE%",0)), _f(row.get("扣非净利润增速%",0))
+    ret20 = _f(row.get("近20日涨幅%",0))
+    amount = _f(row.get("成交额亿",0))
+    turnover = _f(row.get("换手率%",0))
+    vol = _f(row.get("量比", row.get("量比_K", 1)), 1)
+    if rv > 15 and roe > 12 and kxf > 15:
+        return "核心成长股"
+    if bool(row.get("_ma20_up", False)) and 10 <= ret20 <= 35:
+        return "趋势成长股"
+    if 5 <= turnover <= 20 and vol > 1.5 and amount > 2:
+        return "短线趋势股"
+    if _f(row.get("综合评分",0)) >= 45:
+        return "观察"
+    return "剔除"
+
+def _review_guide_html():
+    market_cols = ["指数","涨幅","量能","较上日","绿盘家数","红盘家数","大盘股","小盘股","涨停","跌停","ETF","沪深北两融","南向指数"]
+    theme_cols = ["主流","次主流","情绪","最高板"]
+    market_head = "".join(f"<th>{c}</th>" for c in market_cols)
+    market_body = "".join("<td>待录入</td>" for _ in market_cols)
+    theme_head = "".join(f"<th>{c}</th>" for c in theme_cols)
+    theme_body = "".join("<td>待录入</td>" for _ in theme_cols)
+    return f"""
+  <div class="review-guide">
+    <h2>A股复盘指南</h2>
+    <table class="review-table wide-review">
+      <tr>{market_head}</tr>
+      <tr>{market_body}</tr>
+    </table>
+    <table class="review-table theme-review">
+      <tr>{theme_head}</tr>
+      <tr>{theme_body}</tr>
+    </table>
+  </div>"""
+
+def _stats_html(stats):
+    stats = stats or {}
+    top_tags = stats.get("top_strategy_tags") or [("无策略触发", 0)]
+    tag_html = "".join(_tag_button(tag, "tag-chip strategy-badge", context=f"今日触发{count}次", text=f"{tag} {count}") for tag, count in top_tags[:5])
+    top_rows = ""
+    for item in stats.get("top_score_stocks", [])[:5]:
+        name = escape(str(item.get("名称","")))
+        code = escape(str(item.get("代码","")).zfill(6))
+        score = _f(item.get("综合评分", 0))
+        close = _f(item.get("收盘价", item.get("现价", 0)), 0)
+        close_text = f"｜收盘价：{close:.2f}元" if close > 0 else "｜收盘价：待更新"
+        top_rows += f"<li>{name} {code}{close_text}<span>{score:.1f}</span></li>"
+    if not top_rows:
+        top_rows = "<li>暂无数据<span>-</span></li>"
+    return f"""
+  <div class="stats-panel">
+    <div class="stats-title">候选池分层统计区</div>
+    <div class="stats-grid">
+      <div class="stat-card"><span>刺客仓候选</span><strong>{int(stats.get('assassin_candidates', 0))}</strong></div>
+      <div class="stat-card"><span>卫星仓候选</span><strong>{int(stats.get('satellite_candidates', 0))}</strong></div>
+      <div class="stat-card"><span>核心仓候选</span><strong>{int(stats.get('core_candidates', 0))}</strong></div>
+      <div class="stat-card"><span>观察池</span><strong>{int(stats.get('observation_count', 0))}</strong></div>
+      <div class="stat-card risk"><span>风险剔除</span><strong>{int(stats.get('risk_removed', 0))}</strong></div>
+      <div class="stat-card risk"><span>高风险股票</span><strong>{int(stats.get('high_risk_count', 0))}</strong></div>
+    </div>
+    <div class="stats-detail">
+      <div>
+        <h4>今日触发最多的策略标签</h4>
+        <div class="tag-row">{tag_html}</div>
+      </div>
+      <div>
+        <h4>今日综合评分最高前5只</h4>
+        <ol class="top-score-list">{top_rows}</ol>
+      </div>
+    </div>
+  </div>"""
+
 # ======================== HTML报告生成 ========================
 def generate_html_report(assassin, satellite, core, candidate_pool, mkt, zt_perf, zha_ban,
+                          stats=None,
                           tema_map=None, dtb_map=None, holder_map=None, lockup_map=None):
     # 体温计计算
     temp = max(0, min(100, (zt_perf+2)*15 + (100-zha_ban)*0.2 + mkt.get("above_ma60",True)*10))
@@ -930,16 +1173,21 @@ def generate_html_report(assassin, satellite, core, candidate_pool, mkt, zt_perf
     dtb_map    = dtb_map    or {}
     holder_map = holder_map or {}
     lockup_map = lockup_map or {}
+    tag_explanations_json = json.dumps(TAG_EXPLANATIONS, ensure_ascii=False)
+    review_html = _review_guide_html()
+    stats_html = _stats_html(stats)
 
     def card(row, color):
         name  = row.get("名称","")
         code  = row.get("代码","")
         pos   = row.get("仓位类型","")
-        score = _f(row.get("综合评分",0)) if pos!="刺客仓" else _f(row.get("短线综合评分",0))
+        score = _f(row.get("综合评分",0))
         roe   = row.get("ROE%",0) or 0
         rv    = row.get("营收同比%",0) or 0
         phase = row.get("量能阶段","")
         sector= _sector_text(row)
+        level = str(row.get("候选层级","")).strip() or infer_candidate_level(row)
+        suggested = str(row.get("建议仓位类型","")).strip() or pos
 
         # 基本面/技术评级
         fund_score = min(100, roe/25*50 + rv/30*50)
@@ -957,13 +1205,7 @@ def generate_html_report(assassin, satellite, core, candidate_pool, mkt, zt_perf
         tema_html = ""
         if tema and pos=="刺客仓":
             tags = [t.strip() for t in tema.replace("；",";").replace("，",";").split(";") if t.strip()][:3]
-            tema_html = "".join(f'<span class="tema-badge">{escape(t)}</span>' for t in tags)
-
-        strategy = str(row.get("策略信号","")).strip()
-        strategy_html = ""
-        if strategy:
-            strategy_tags = [t.strip() for t in strategy.split("+") if t.strip()]
-            strategy_html = "".join(f'<span class="strategy-badge">{escape(t)}</span>' for t in strategy_tags)
+            tema_html = "".join(_tag_button(t, "tag-chip tema-badge", context="同花顺热点题材归因，需人工核实新闻和公告。") for t in tags)
 
         # 股东户数箭头（核心仓显示）
         holder = holder_map.get(code,{})
@@ -984,8 +1226,7 @@ def generate_html_report(assassin, satellite, core, candidate_pool, mkt, zt_perf
         return f"""
         <div class="stock-card" style="{border_style}">
             <div class="stock-header">
-                <span class="stock-code">{escape(str(code))}</span>
-                <span class="stock-name">{_ths_name_link(code, name)}{dtb_icon}</span>
+                <span class="stock-name">{_stock_identity_html(row)}{dtb_icon}</span>
                 {f'<span class="dtb-tip">{dtb_tip}</span>' if dtb_tip else ''}
                 <span class="stock-score" style="color:{color};">{score:.1f}</span>
             </div>
@@ -993,11 +1234,14 @@ def generate_html_report(assassin, satellite, core, candidate_pool, mkt, zt_perf
               {f'<span style="color:#e67e22;font-size:0.8em;"> ⚠解禁{lockup:.0f}%</span>' if lockup>10 else ''}
             </div>
             <div class="ratings">
-                <span class="rating-badge" style="background:{fund_color};">基本面 {fund_label}</span>
-                <span class="rating-badge" style="background:{tech_color};">技术 {tech_label}</span>
-                <span class="phase-tag">{escape(str(phase or ''))}</span>
+                {_tag_button(pos, "tag-chip position-tag", context=f"候选层级：{level}；建议仓位：{suggested}", style=f"background:{color};")}
+                {_tag_button(level, "tag-chip level-tag", context=f"持仓周期与仓位建议：{suggested}")}
+                {_tag_button(fund_label, "tag-chip rating-badge", context=f"基本面评分约{fund_score:.1f}；营收同比{_f(rv):.1f}%，ROE{_f(roe):.1f}%。", text=f"基本面 {fund_label}", style=f"background:{fund_color};")}
+                {_tag_button(tech_label, "tag-chip rating-badge", context=f"技术评分约{tech_score:.1f}；量能阶段：{phase or '无'}。", text=f"技术 {tech_label}", style=f"background:{tech_color};")}
+                {_tag_button(phase or "普通量能", "tag-chip phase-tag")}
                 {tema_html}
-                {strategy_html}
+                {strategy_tags_html(row)}
+                {risk_tags_html(row)}
             </div>
             <div class="ai-comment">💬 {escape(str(comment))}</div>
         </div>"""
@@ -1007,16 +1251,18 @@ def generate_html_report(assassin, satellite, core, candidate_pool, mkt, zt_perf
     core_cards = "\n".join(card(row, "#27ae60") for _, row in core.head(TOP_PER_SECTION).iterrows())
     candidate_rows = ""
     if not candidate_pool.empty:
-        candidate_rows = "<table><tr><th>代码</th><th>名称</th><th>综合评分</th><th>行业</th><th>涨跌幅</th><th>RSI</th><th>量能阶段</th><th>AI点评</th></tr>"
+        candidate_rows = "<table><tr><th>股票</th><th>候选层级</th><th>建议仓位类型</th><th>综合评分</th><th>行业</th><th>触发策略</th><th>风险标签</th><th>AI点评</th></tr>"
         for _, r in candidate_pool.iterrows():
+            level = str(r.get("候选层级","")).strip() or infer_candidate_level(r)
+            suggested = str(r.get("建议仓位类型","")).strip() or _suggested_position_for_level(level)
             candidate_rows += (
-                f"<tr><td>{escape(str(r['代码']))}</td>"
-                f"<td>{_ths_name_link(r['代码'], r['名称'])}</td>"
+                f"<tr><td>{_stock_identity_html(r)}</td>"
+                f"<td>{_tag_button(level, 'tag-chip level-tag')}</td>"
+                f"<td>{_tag_button(suggested, 'tag-chip position-tag')}</td>"
                 f"<td>{_f(r.get('综合评分',0)):.1f}</td>"
                 f"<td>{escape(str(_sector_text(r)))}</td>"
-                f"<td>{_f(r.get('涨跌幅%',0)):+.2f}%</td>"
-                f"<td>{_f(r.get('RSI14',50)):.1f}</td>"
-                f"<td>{escape(str(r.get('量能阶段','')))}</td>"
+                f"<td>{strategy_tags_html(r)}</td>"
+                f"<td>{risk_tags_html(r)}</td>"
                 f"<td>{escape(str(ai_comment(r)))}</td></tr>"
             )
         candidate_rows += "</table>"
@@ -1026,43 +1272,79 @@ def generate_html_report(assassin, satellite, core, candidate_pool, mkt, zt_perf
 <head>
 <meta charset="UTF-8">
 <title>选股报告 {TODAY}</title>
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <style>
 body {{ font-family: 'Segoe UI', Roboto, sans-serif; background: #f5f7fa; margin: 0; padding: 20px; color: #2c3e50; }}
 .container {{ max-width: 1400px; margin: 0 auto; }}
 .header {{ text-align: center; padding: 20px; background: white; border-radius: 12px; margin-bottom: 20px; box-shadow: 0 2px 8px rgba(0,0,0,0.05); }}
-.header h1 {{ margin: 0; font-size: 2em; }}
+.header h1 {{ margin: 0; font-size: 1.8em; }}
 .mkt-temp {{ display: flex; align-items: center; justify-content: center; margin-top: 10px; }}
 .temp-bar {{ width: 300px; height: 20px; background: #ecf0f1; border-radius: 10px; overflow: hidden; margin: 0 10px; }}
 .temp-fill {{ height: 100%; width: {temp}%; background: {temp_color}; transition: width 0.5s; }}
-.chart-container {{ background: white; padding: 20px; border-radius: 12px; margin-bottom: 20px; box-shadow: 0 2px 8px rgba(0,0,0,0.05); }}
+.review-guide, .stats-panel {{ background: white; padding: 16px; border-radius: 8px; margin-bottom: 16px; box-shadow: 0 2px 8px rgba(0,0,0,0.05); }}
+.review-guide h2, .stats-title {{ margin: 0 0 10px; font-size: 1.15em; font-weight: 700; }}
+.review-table {{ width: 100%; border-collapse: collapse; table-layout: fixed; margin-top: 8px; }}
+.review-table th, .review-table td {{ border: 1px solid #dfe6e9; padding: 7px 6px; text-align: center; font-size: 0.82em; min-height: 28px; }}
+.review-table th {{ background: #f3f6f8; font-weight: 700; color: #2c3e50; }}
+.review-table td {{ color: #7f8c8d; background: #fff; }}
+.wide-review {{ min-width: 1100px; }}
+.review-guide {{ overflow-x: auto; }}
+.stats-grid {{ display: grid; grid-template-columns: repeat(6, minmax(120px, 1fr)); gap: 10px; }}
+.stat-card {{ border: 1px solid #e8edf1; border-radius: 8px; padding: 10px; background: #fbfcfd; }}
+.stat-card span {{ display: block; color: #6b7b88; font-size: 0.82em; }}
+.stat-card strong {{ display: block; color: #2c3e50; font-size: 1.6em; margin-top: 4px; }}
+.stat-card.risk strong {{ color: #c0392b; }}
+.stats-detail {{ display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 12px; }}
+.stats-detail h4 {{ margin: 0 0 8px; font-size: 0.95em; }}
+.top-score-list {{ margin: 0; padding-left: 18px; }}
+.top-score-list li {{ margin-bottom: 4px; }}
+.top-score-list span {{ float: right; font-weight: 700; }}
 .sections {{ display: flex; gap: 20px; margin-bottom: 20px; flex-wrap: wrap; }}
-.section {{ flex: 1; min-width: 350px; background: white; border-radius: 12px; padding: 20px; box-shadow: 0 2px 8px rgba(0,0,0,0.05); }}
-.section-title {{ font-size: 1.5em; font-weight: bold; margin-bottom: 15px; display: flex; align-items: center; }}
+.section {{ flex: 1; min-width: 350px; background: white; border-radius: 8px; padding: 18px; box-shadow: 0 2px 8px rgba(0,0,0,0.05); }}
+.section-title {{ font-size: 1.25em; font-weight: bold; margin-bottom: 15px; display: flex; align-items: center; }}
 .avg-score {{ margin-left: 10px; font-size: 0.8em; color: #7f8c8d; }}
 .stock-card {{ background: #f8f9fa; border-radius: 8px; padding: 12px; margin-bottom: 10px; }}
 .stock-header {{ display: flex; align-items: baseline; gap: 10px; margin-bottom: 5px; }}
 .stock-code {{ font-family: monospace; font-size: 1.1em; color: #34495e; }}
 .stock-name {{ font-weight: bold; }}
+.stock-meta {{ font-weight: 500; color: #60707c; margin-left: 4px; }}
 .stock-name a, .watch-section a {{ color: inherit; text-decoration: none; }}
 .stock-name a:hover, .watch-section a:hover {{ color: #2980b9; text-decoration: underline; }}
 .stock-score {{ margin-left: auto; font-size: 1.3em; font-weight: bold; }}
 .stock-sector {{ font-size: 0.85em; color: #7f8c8d; }}
 .ratings {{ margin: 8px 0; display: flex; gap: 6px; flex-wrap: wrap; }}
-.rating-badge {{ color: white; padding: 2px 8px; border-radius: 4px; font-size: 0.8em; }}
-.phase-tag {{ background: #bdc3c7; color: white; padding: 2px 8px; border-radius: 4px; font-size: 0.8em; }}
-.tema-badge {{ background: #8e44ad; color: white; padding: 2px 8px; border-radius: 4px; font-size: 0.78em; }}
-.strategy-badge {{ background: #16a085; color: white; padding: 2px 8px; border-radius: 4px; font-size: 0.78em; }}
+.tag-chip {{ border: 0; cursor: pointer; color: white; padding: 3px 8px; border-radius: 4px; font-size: 0.78em; line-height: 1.45; font-family: inherit; }}
+.tag-chip:hover {{ filter: brightness(0.95); transform: translateY(-1px); }}
+.rating-badge {{ background: #7f8c8d; }}
+.phase-tag {{ background: #6c7a89; }}
+.tema-badge {{ background: #8e44ad; }}
+.strategy-badge {{ background: #16a085; }}
+.position-tag {{ background: #34495e; }}
+.level-tag {{ background: #2d7d9a; }}
+.risk-tag {{ background: #c0392b; }}
+.neutral-tag {{ background: #95a5a6; }}
 .dtb-tip {{ font-size: 0.75em; color: #e67e22; }}
 .ai-comment {{ font-size: 0.85em; color: #2c3e50; margin-top: 5px; }}
-.watch-section {{ background: white; border-radius: 12px; padding: 20px; box-shadow: 0 2px 8px rgba(0,0,0,0.05); margin-bottom: 20px; }}
+.watch-section {{ background: white; border-radius: 8px; padding: 20px; box-shadow: 0 2px 8px rgba(0,0,0,0.05); margin-bottom: 20px; overflow-x: auto; }}
 .watch-section table {{ width: 100%; border-collapse: collapse; }}
-.watch-section th, .watch-section td {{ border: 1px solid #ecf0f1; padding: 8px; text-align: left; }}
-.risk-brief {{ background: white; border-radius: 12px; padding: 20px; box-shadow: 0 2px 8px rgba(0,0,0,0.05); line-height: 1.8; }}
+.watch-section th, .watch-section td {{ border: 1px solid #ecf0f1; padding: 8px; text-align: left; vertical-align: top; }}
+.risk-brief {{ background: white; border-radius: 8px; padding: 20px; box-shadow: 0 2px 8px rgba(0,0,0,0.05); line-height: 1.8; }}
+.tag-modal {{ position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(44,62,80,0.35); z-index: 50; padding: 20px; }}
+.tag-modal.open {{ display: flex; }}
+.tag-modal-card {{ background: white; border-radius: 8px; max-width: 560px; width: 100%; padding: 20px; box-shadow: 0 10px 30px rgba(0,0,0,0.18); }}
+.tag-modal-card h3 {{ margin: 0 0 12px; }}
+.tag-modal-card dl {{ margin: 0; display: grid; grid-template-columns: 110px 1fr; gap: 8px 12px; }}
+.tag-modal-card dt {{ color: #60707c; font-weight: 700; }}
+.tag-modal-card dd {{ margin: 0; }}
+.tag-modal-close {{ float: right; border: 0; background: #ecf0f1; border-radius: 4px; padding: 5px 10px; cursor: pointer; }}
+@media (max-width: 900px) {{
+  .stats-grid {{ grid-template-columns: repeat(2, 1fr); }}
+  .stats-detail {{ grid-template-columns: 1fr; }}
+}}
 </style>
 </head>
 <body>
 <div class="container">
+  {review_html}
   <div class="header">
     <h1>📈 A股智能选股报告</h1>
     <p>{TODAY} | 市场情绪温度计</p>
@@ -1073,9 +1355,7 @@ body {{ font-family: 'Segoe UI', Roboto, sans-serif; background: #f5f7fa; margin
       <span style="margin-left:10px;">{temp:.0f}°C</span>
     </div>
   </div>
-  <div class="chart-container">
-    <canvas id="radarChart" width="400" height="400"></canvas>
-  </div>
+  {stats_html}
   <div class="sections">
     <div class="section" style="border-top: 3px solid #e74c3c;">
       <div class="section-title">🔴 刺客仓 Top5<span class="avg-score">均分 {np.mean([r['短线综合评分'] for _,r in assassin.head(TOP_PER_SECTION).iterrows()]) if not assassin.empty else 0:.1f}</span></div>
@@ -1101,20 +1381,58 @@ body {{ font-family: 'Segoe UI', Roboto, sans-serif; background: #f5f7fa; margin
     <p>单笔止损不超过 -2%，连续亏损两笔请减半仓位，三笔暂停刺客仓操作。</p>
   </div>
 </div>
+<div class="tag-modal" id="tagModal" role="dialog" aria-modal="true" aria-labelledby="tagModalTitle">
+  <div class="tag-modal-card">
+    <button type="button" class="tag-modal-close" id="tagModalClose">关闭</button>
+    <h3 id="tagModalTitle">标签解释</h3>
+    <dl>
+      <dt>为什么触发</dt><dd id="tagWhy"></dd>
+      <dt>指标条件</dt><dd id="tagConditions"></dd>
+      <dt>策略逻辑</dt><dd id="tagLogic"></dd>
+      <dt>仓位影响</dt><dd id="tagPosition"></dd>
+      <dt>标签类型</dt><dd id="tagEffect"></dd>
+      <dt>本股上下文</dt><dd id="tagContext"></dd>
+    </dl>
+  </div>
+</div>
 <script>
-const ctx = document.getElementById('radarChart').getContext('2d');
-new Chart(ctx, {{
-    type: 'radar',
-    data: {{
-        labels: {dimensions},
-        datasets: [
-            {{ label: '刺客仓', data: {avg_assassin}, borderColor: '#e74c3c', backgroundColor: 'rgba(231,76,60,0.1)' }},
-            {{ label: '卫星仓', data: {avg_sat}, borderColor: '#2980b9', backgroundColor: 'rgba(41,128,185,0.1)' }},
-            {{ label: '核心仓', data: {avg_core}, borderColor: '#27ae60', backgroundColor: 'rgba(39,174,96,0.1)' }}
-        ]
-    }},
-    options: {{ responsive: true, scales: {{ r: {{ min: 0, max: 100 }} }} }}
+const TAG_EXPLANATIONS = {tag_explanations_json};
+const modal = document.getElementById('tagModal');
+const fields = {{
+  title: document.getElementById('tagModalTitle'),
+  why: document.getElementById('tagWhy'),
+  conditions: document.getElementById('tagConditions'),
+  logic: document.getElementById('tagLogic'),
+  position: document.getElementById('tagPosition'),
+  effect: document.getElementById('tagEffect'),
+  context: document.getElementById('tagContext')
+}};
+function fallbackExplanation(tag) {{
+  return {{
+    why: '该标签来自题材、风险或系统辅助分类，需要结合当日数据复核。',
+    conditions: '系统未配置专属阈值说明，按标签来源字段展示。',
+    logic: '作为辅助信息，不单独构成买卖依据。',
+    position: '不直接改变仓位，需结合综合评分和风险标签。',
+    effect: '辅助提示'
+  }};
+}}
+document.querySelectorAll('[data-tag]').forEach((el) => {{
+  el.addEventListener('click', () => {{
+    const tag = el.dataset.tag || '标签';
+    const info = TAG_EXPLANATIONS[tag] || fallbackExplanation(tag);
+    fields.title.textContent = tag;
+    fields.why.textContent = info.why;
+    fields.conditions.textContent = info.conditions;
+    fields.logic.textContent = info.logic;
+    fields.position.textContent = info.position;
+    fields.effect.textContent = info.effect;
+    fields.context.textContent = el.dataset.context || '本标签按当前行数据触发。';
+    modal.classList.add('open');
+  }});
 }});
+document.getElementById('tagModalClose').addEventListener('click', () => modal.classList.remove('open'));
+modal.addEventListener('click', (e) => {{ if (e.target === modal) modal.classList.remove('open'); }});
+document.addEventListener('keydown', (e) => {{ if (e.key === 'Escape') modal.classList.remove('open'); }});
 </script>
 </body>
 </html>"""
@@ -1144,13 +1462,11 @@ def _ths_name_link(code, name):
             f'target="_blank" rel="noopener noreferrer">{escape(str(name))}</a>')
 
 def _sector_text(row):
-    sector = str(row.get("行业","")).strip()
-    if sector:
-        return sector
-    tag = str(row.get("题材标签","")).strip()
-    if tag:
-        return tag.split(";")[0].split("；")[0].split(",")[0].split("，")[0][:12]
-    return str(row.get("名称",""))[:4]
+    for col in ("industry", "行业"):
+        sector = str(row.get(col, "")).strip()
+        if sector and sector.lower() not in ("nan", "none"):
+            return sector
+    return "待补充行业"
 
 def _take_exclusive(pool, selected_codes, count):
     if pool.empty:
@@ -1223,6 +1539,12 @@ def select_exclusive_positions(df):
     core["仓位类型"] = "核心仓"
     satellite["仓位类型"] = "卫星仓"
     assassin["仓位类型"] = "刺客仓"
+    core["候选层级"] = "核心成长股"
+    satellite["候选层级"] = "趋势成长股"
+    assassin["候选层级"] = "短线趋势股"
+    core["建议仓位类型"] = "核心仓"
+    satellite["建议仓位类型"] = "卫星仓"
+    assassin["建议仓位类型"] = "刺客仓"
 
     selected_codes = set(pd.concat([core, satellite, assassin], ignore_index=True)["代码"].astype(str))
     candidate_pool = (d[(d["综合评分"] >= 45) & ~d["代码"].isin(selected_codes)]
@@ -1230,7 +1552,77 @@ def select_exclusive_positions(df):
                       .head(10)
                       .copy())
     candidate_pool["仓位类型"] = "候选池"
+    candidate_pool["候选层级"] = candidate_pool.apply(infer_candidate_level, axis=1)
+    candidate_pool["建议仓位类型"] = candidate_pool["候选层级"].map(_suggested_position_for_level)
     return assassin, satellite, core, candidate_pool
+
+def build_candidate_stats(df, risk_removed=0):
+    if df.empty:
+        return {"risk_removed": risk_removed}
+    d = df.copy()
+    if "收盘价" not in d.columns:
+        d["收盘价"] = d["现价"] if "现价" in d.columns else 0
+    turnover = _num_series(d, "换手率%")
+    amount = _num_series(d, "成交额亿")
+    spot_vol_ratio = _num_series(d, "量比")
+    k_vol_ratio = _num_series(d, "量比_K", 1)
+    vol_ratio = spot_vol_ratio.where(spot_vol_ratio > 0, k_vol_ratio)
+    ret20 = _num_series(d, "近20日涨幅%")
+    revenue = _num_series(d, "营收同比%")
+    roe = _num_series(d, "ROE%")
+    kxf = _num_series(d, "扣非净利润增速%")
+    ma20_up = d["_ma20_up"].fillna(False).astype(bool) if "_ma20_up" in d.columns else pd.Series(False, index=d.index)
+    dtb_veto = d["_dtb_assassin_veto"].fillna(False).astype(bool) if "_dtb_assassin_veto" in d.columns else pd.Series(False, index=d.index)
+
+    assassin_mask = (turnover >= 5) & (turnover <= 20) & (vol_ratio > 1.5) & (amount > 2) & (~dtb_veto)
+    satellite_mask = ma20_up & (ret20 >= 10) & (ret20 <= 35)
+    core_mask = (revenue > 15) & (roe > 12) & (kxf > 15)
+    observation_mask = (_num_series(d, "综合评分") >= 45) & ~(assassin_mask | satellite_mask | core_mask)
+
+    tag_counter = defaultdict(int)
+    for text in d.get("策略信号", pd.Series([], dtype=str)).fillna("").astype(str):
+        for tag in _split_labels(text):
+            tag_counter[tag] += 1
+    top_tags = sorted(tag_counter.items(), key=lambda x: (-x[1], x[0]))[:5]
+    if not top_tags:
+        top_tags = [("无策略触发", 0)]
+
+    high_risk_count = 0
+    for _, row in d.iterrows():
+        labels = risk_labels(row)
+        if any(label != "无明显风险" for label in labels):
+            high_risk_count += 1
+
+    top_score = (d.sort_values("综合评分", ascending=False)
+                 .head(5)[["代码","名称","综合评分","收盘价"]]
+                 .to_dict("records"))
+    return {
+        "assassin_candidates": int(assassin_mask.sum()),
+        "satellite_candidates": int(satellite_mask.sum()),
+        "core_candidates": int(core_mask.sum()),
+        "observation_count": int(observation_mask.sum()),
+        "risk_removed": int(risk_removed),
+        "top_strategy_tags": top_tags,
+        "high_risk_count": int(high_risk_count),
+        "top_score_stocks": top_score,
+    }
+
+def attach_display_fields(df, industry_map):
+    out = df.copy()
+    if out.empty:
+        return out
+    out["代码"] = out["代码"].astype(str).str.zfill(6)
+    out["industry"] = out["代码"].map(lambda c: industry_map.get(c, "待补充行业")).fillna("待补充行业")
+    out["行业"] = out["industry"]
+    out["收盘价"] = pd.to_numeric(out.get("收盘价", out.get("现价", 0)), errors="coerce").fillna(0)
+    if "现价" in out.columns:
+        out["收盘价"] = out["收盘价"].where(out["收盘价"] > 0, pd.to_numeric(out["现价"], errors="coerce").fillna(0))
+    out["风险标签"] = out.apply(_risk_label_text, axis=1)
+    if "候选层级" not in out.columns:
+        out["候选层级"] = out.apply(infer_candidate_level, axis=1)
+    if "建议仓位类型" not in out.columns:
+        out["建议仓位类型"] = out["候选层级"].map(_suggested_position_for_level)
+    return out
 
 # ======================== 主流程 ========================
 def main():
@@ -1316,7 +1708,8 @@ def main():
     # 9. 硬排雷
     before_filter = len(df_chip)
     df_chip = apply_hard_filters(df_chip, pledge_map)
-    print(f"[FILTER] 硬过滤: {before_filter} → {len(df_chip)} 只（剔除 {before_filter-len(df_chip)} 只）")
+    hard_removed = before_filter - len(df_chip)
+    print(f"[FILTER] 硬过滤: {before_filter} → {len(df_chip)} 只（剔除 {hard_removed} 只）")
 
     # 10. 主线板块（涨停板集中度）
     main_sectors = []
@@ -1385,18 +1778,28 @@ def main():
     df_final["_dtb_assassin_veto"] = df_final["近5日机构净买入万"] < -1000
 
     # 解禁>20% 硬排雷
+    before_lockup_filter = len(df_final)
     df_final = df_final[df_final["未来30日解禁%"] <= 20].copy()
+    lockup_removed = before_lockup_filter - len(df_final)
+    stats = build_candidate_stats(df_final, risk_removed=hard_removed + lockup_removed)
 
     # 15. 分仓提取
     assassin, satellite, core, candidate_pool = select_exclusive_positions(df_final)
+    selected_codes = pd.concat([assassin, satellite, core, candidate_pool], ignore_index=True)["代码"].astype(str).str.zfill(6).drop_duplicates().tolist()
+    print(f"  [ENRICH] 行业字段补齐（{len(selected_codes)} 只）...")
+    industry_map = fetch_industry_map(selected_codes)
+    assassin = attach_display_fields(assassin, industry_map)
+    satellite = attach_display_fields(satellite, industry_map)
+    core = attach_display_fields(core, industry_map)
+    candidate_pool = attach_display_fields(candidate_pool, industry_map)
 
     # 16. 保存CSV
-    save_cols = ["代码","名称","现价","涨跌幅%","市盈率","市净率","总市值亿","流通市值亿",
+    save_cols = ["代码","名称","收盘价","industry","行业","现价","涨跌幅%","市盈率","市净率","总市值亿","流通市值亿",
                  "换手率%","营收同比%","扣非净利润增速%","ROE%","每股收益",
                  "五维评分","综合评分","策略信号","策略加分","趋势强度得分","筹码位置得分","MA20状态","MACD状态",
                  "RSI14","量比_K","近20日涨幅%","20日主力净流入万","5日主力净流入万",
                  "题材标签","近30日上榜次数","近5日机构净买入万","股东户数环比%","未来30日解禁%",
-                 "短线综合评分","量能阶段","仓位类型","防坑标签"]
+                 "短线综合评分","量能阶段","候选层级","建议仓位类型","仓位类型","风险标签","防坑标签"]
     all_selected = pd.concat([assassin, satellite, core, candidate_pool]).drop_duplicates(subset="代码")
     existing_cols = [c for c in save_cols if c in all_selected.columns]
     all_selected[existing_cols].to_csv(OUTPUT_CSV, index=False, encoding="utf-8-sig")
@@ -1404,6 +1807,7 @@ def main():
 
     # 17. 生成HTML
     html = generate_html_report(assassin, satellite, core, candidate_pool, mkt, zt_perf, zha_ban,
+                                 stats=stats,
                                  tema_map=tema_map, dtb_map=dtb_map,
                                  holder_map=holder_map, lockup_map=lockup_map)
     with open(HTML_REPORT, "w", encoding="utf-8") as f:

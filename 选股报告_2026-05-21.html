@@ -3,43 +3,90 @@
 <head>
 <meta charset="UTF-8">
 <title>选股报告 2026-05-21</title>
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <style>
 body { font-family: 'Segoe UI', Roboto, sans-serif; background: #f5f7fa; margin: 0; padding: 20px; color: #2c3e50; }
 .container { max-width: 1400px; margin: 0 auto; }
 .header { text-align: center; padding: 20px; background: white; border-radius: 12px; margin-bottom: 20px; box-shadow: 0 2px 8px rgba(0,0,0,0.05); }
-.header h1 { margin: 0; font-size: 2em; }
+.header h1 { margin: 0; font-size: 1.8em; }
 .mkt-temp { display: flex; align-items: center; justify-content: center; margin-top: 10px; }
 .temp-bar { width: 300px; height: 20px; background: #ecf0f1; border-radius: 10px; overflow: hidden; margin: 0 10px; }
 .temp-fill { height: 100%; width: 60.0%; background: #f39c12; transition: width 0.5s; }
-.chart-container { background: white; padding: 20px; border-radius: 12px; margin-bottom: 20px; box-shadow: 0 2px 8px rgba(0,0,0,0.05); }
+.review-guide, .stats-panel { background: white; padding: 16px; border-radius: 8px; margin-bottom: 16px; box-shadow: 0 2px 8px rgba(0,0,0,0.05); }
+.review-guide h2, .stats-title { margin: 0 0 10px; font-size: 1.15em; font-weight: 700; }
+.review-table { width: 100%; border-collapse: collapse; table-layout: fixed; margin-top: 8px; }
+.review-table th, .review-table td { border: 1px solid #dfe6e9; padding: 7px 6px; text-align: center; font-size: 0.82em; min-height: 28px; }
+.review-table th { background: #f3f6f8; font-weight: 700; color: #2c3e50; }
+.review-table td { color: #7f8c8d; background: #fff; }
+.wide-review { min-width: 1100px; }
+.review-guide { overflow-x: auto; }
+.stats-grid { display: grid; grid-template-columns: repeat(6, minmax(120px, 1fr)); gap: 10px; }
+.stat-card { border: 1px solid #e8edf1; border-radius: 8px; padding: 10px; background: #fbfcfd; }
+.stat-card span { display: block; color: #6b7b88; font-size: 0.82em; }
+.stat-card strong { display: block; color: #2c3e50; font-size: 1.6em; margin-top: 4px; }
+.stat-card.risk strong { color: #c0392b; }
+.stats-detail { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 12px; }
+.stats-detail h4 { margin: 0 0 8px; font-size: 0.95em; }
+.top-score-list { margin: 0; padding-left: 18px; }
+.top-score-list li { margin-bottom: 4px; }
+.top-score-list span { float: right; font-weight: 700; }
 .sections { display: flex; gap: 20px; margin-bottom: 20px; flex-wrap: wrap; }
-.section { flex: 1; min-width: 350px; background: white; border-radius: 12px; padding: 20px; box-shadow: 0 2px 8px rgba(0,0,0,0.05); }
-.section-title { font-size: 1.5em; font-weight: bold; margin-bottom: 15px; display: flex; align-items: center; }
+.section { flex: 1; min-width: 350px; background: white; border-radius: 8px; padding: 18px; box-shadow: 0 2px 8px rgba(0,0,0,0.05); }
+.section-title { font-size: 1.25em; font-weight: bold; margin-bottom: 15px; display: flex; align-items: center; }
 .avg-score { margin-left: 10px; font-size: 0.8em; color: #7f8c8d; }
 .stock-card { background: #f8f9fa; border-radius: 8px; padding: 12px; margin-bottom: 10px; }
 .stock-header { display: flex; align-items: baseline; gap: 10px; margin-bottom: 5px; }
 .stock-code { font-family: monospace; font-size: 1.1em; color: #34495e; }
 .stock-name { font-weight: bold; }
+.stock-meta { font-weight: 500; color: #60707c; margin-left: 4px; }
 .stock-name a, .watch-section a { color: inherit; text-decoration: none; }
 .stock-name a:hover, .watch-section a:hover { color: #2980b9; text-decoration: underline; }
 .stock-score { margin-left: auto; font-size: 1.3em; font-weight: bold; }
 .stock-sector { font-size: 0.85em; color: #7f8c8d; }
 .ratings { margin: 8px 0; display: flex; gap: 6px; flex-wrap: wrap; }
-.rating-badge { color: white; padding: 2px 8px; border-radius: 4px; font-size: 0.8em; }
-.phase-tag { background: #bdc3c7; color: white; padding: 2px 8px; border-radius: 4px; font-size: 0.8em; }
-.tema-badge { background: #8e44ad; color: white; padding: 2px 8px; border-radius: 4px; font-size: 0.78em; }
-.strategy-badge { background: #16a085; color: white; padding: 2px 8px; border-radius: 4px; font-size: 0.78em; }
+.tag-chip { border: 0; cursor: pointer; color: white; padding: 3px 8px; border-radius: 4px; font-size: 0.78em; line-height: 1.45; font-family: inherit; }
+.tag-chip:hover { filter: brightness(0.95); transform: translateY(-1px); }
+.rating-badge { background: #7f8c8d; }
+.phase-tag { background: #6c7a89; }
+.tema-badge { background: #8e44ad; }
+.strategy-badge { background: #16a085; }
+.position-tag { background: #34495e; }
+.level-tag { background: #2d7d9a; }
+.risk-tag { background: #c0392b; }
+.neutral-tag { background: #95a5a6; }
 .dtb-tip { font-size: 0.75em; color: #e67e22; }
 .ai-comment { font-size: 0.85em; color: #2c3e50; margin-top: 5px; }
-.watch-section { background: white; border-radius: 12px; padding: 20px; box-shadow: 0 2px 8px rgba(0,0,0,0.05); margin-bottom: 20px; }
+.watch-section { background: white; border-radius: 8px; padding: 20px; box-shadow: 0 2px 8px rgba(0,0,0,0.05); margin-bottom: 20px; overflow-x: auto; }
 .watch-section table { width: 100%; border-collapse: collapse; }
-.watch-section th, .watch-section td { border: 1px solid #ecf0f1; padding: 8px; text-align: left; }
-.risk-brief { background: white; border-radius: 12px; padding: 20px; box-shadow: 0 2px 8px rgba(0,0,0,0.05); line-height: 1.8; }
+.watch-section th, .watch-section td { border: 1px solid #ecf0f1; padding: 8px; text-align: left; vertical-align: top; }
+.risk-brief { background: white; border-radius: 8px; padding: 20px; box-shadow: 0 2px 8px rgba(0,0,0,0.05); line-height: 1.8; }
+.tag-modal { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(44,62,80,0.35); z-index: 50; padding: 20px; }
+.tag-modal.open { display: flex; }
+.tag-modal-card { background: white; border-radius: 8px; max-width: 560px; width: 100%; padding: 20px; box-shadow: 0 10px 30px rgba(0,0,0,0.18); }
+.tag-modal-card h3 { margin: 0 0 12px; }
+.tag-modal-card dl { margin: 0; display: grid; grid-template-columns: 110px 1fr; gap: 8px 12px; }
+.tag-modal-card dt { color: #60707c; font-weight: 700; }
+.tag-modal-card dd { margin: 0; }
+.tag-modal-close { float: right; border: 0; background: #ecf0f1; border-radius: 4px; padding: 5px 10px; cursor: pointer; }
+@media (max-width: 900px) {
+  .stats-grid { grid-template-columns: repeat(2, 1fr); }
+  .stats-detail { grid-template-columns: 1fr; }
+}
 </style>
 </head>
 <body>
 <div class="container">
+  
+  <div class="review-guide">
+    <h2>A股复盘指南</h2>
+    <table class="review-table wide-review">
+      <tr><th>指数</th><th>涨幅</th><th>量能</th><th>较上日</th><th>绿盘家数</th><th>红盘家数</th><th>大盘股</th><th>小盘股</th><th>涨停</th><th>跌停</th><th>ETF</th><th>沪深北两融</th><th>南向指数</th></tr>
+      <tr><td>待录入</td><td>待录入</td><td>待录入</td><td>待录入</td><td>待录入</td><td>待录入</td><td>待录入</td><td>待录入</td><td>待录入</td><td>待录入</td><td>待录入</td><td>待录入</td><td>待录入</td></tr>
+    </table>
+    <table class="review-table theme-review">
+      <tr><th>主流</th><th>次主流</th><th>情绪</th><th>最高板</th></tr>
+      <tr><td>待录入</td><td>待录入</td><td>待录入</td><td>待录入</td></tr>
+    </table>
+  </div>
   <div class="header">
     <h1>📈 A股智能选股报告</h1>
     <p>2026-05-21 | 市场情绪温度计</p>
@@ -50,8 +97,27 @@ body { font-family: 'Segoe UI', Roboto, sans-serif; background: #f5f7fa; margin:
       <span style="margin-left:10px;">60°C</span>
     </div>
   </div>
-  <div class="chart-container">
-    <canvas id="radarChart" width="400" height="400"></canvas>
+  
+  <div class="stats-panel">
+    <div class="stats-title">候选池分层统计区</div>
+    <div class="stats-grid">
+      <div class="stat-card"><span>刺客仓候选</span><strong>53</strong></div>
+      <div class="stat-card"><span>卫星仓候选</span><strong>95</strong></div>
+      <div class="stat-card"><span>核心仓候选</span><strong>36</strong></div>
+      <div class="stat-card"><span>观察池</span><strong>15</strong></div>
+      <div class="stat-card risk"><span>风险剔除</span><strong>199</strong></div>
+      <div class="stat-card risk"><span>高风险股票</span><strong>203</strong></div>
+    </div>
+    <div class="stats-detail">
+      <div>
+        <h4>今日触发最多的策略标签</h4>
+        <div class="tag-row"><button type="button" class="tag-chip strategy-badge" data-tag="RPS强势" data-context="今日触发33次" title="点击查看「RPS强势」解释">RPS强势 33</button><button type="button" class="tag-chip strategy-badge" data-tag="海龟突破" data-context="今日触发27次" title="点击查看「海龟突破」解释">海龟突破 27</button><button type="button" class="tag-chip strategy-badge" data-tag="金叉放量" data-context="今日触发6次" title="点击查看「金叉放量」解释">金叉放量 6</button><button type="button" class="tag-chip strategy-badge" data-tag="错杀低吸" data-context="今日触发1次" title="点击查看「错杀低吸」解释">错杀低吸 1</button></div>
+      </div>
+      <div>
+        <h4>今日综合评分最高前5只</h4>
+        <ol class="top-score-list"><li>佰维存储 688525｜收盘价：301.00元<span>61.0</span></li><li>广合科技 001389｜收盘价：178.90元<span>61.0</span></li><li>百奥赛图 688796｜收盘价：105.78元<span>57.0</span></li><li>四川黄金 001337｜收盘价：54.98元<span>54.0</span></li><li>中熔电气 301031｜收盘价：164.72元<span>54.0</span></li></ol>
+      </div>
+    </div>
   </div>
   <div class="sections">
     <div class="section" style="border-top: 3px solid #e74c3c;">
@@ -59,100 +125,110 @@ body { font-family: 'Segoe UI', Roboto, sans-serif; background: #f5f7fa; margin:
       
         <div class="stock-card" style="border-left: 4px solid #e74c3c;">
             <div class="stock-header">
-                <span class="stock-code">301020</span>
-                <span class="stock-name"><a href="https://stockpage.10jqka.com.cn/301020/" target="_blank" rel="noopener noreferrer">密封科技</a> 🔥</span>
+                <span class="stock-name"><a href="https://stockpage.10jqka.com.cn/301020/" target="_blank" rel="noopener noreferrer">密封科技</a> <span class="stock-meta">301020｜收盘价：32.18元</span> 🔥</span>
                 <span class="dtb-tip">近30日上榜2次</span>
-                <span class="stock-score" style="color:#e74c3c;">45.0</span>
+                <span class="stock-score" style="color:#e74c3c;">14.0</span>
             </div>
-            <div class="stock-sector">行业: 密封科技
+            <div class="stock-sector">行业: 待补充行业
               
             </div>
             <div class="ratings">
-                <span class="rating-badge" style="background:#e74c3c;">基本面 危险</span>
-                <span class="rating-badge" style="background:#2980b9;">技术 良好</span>
-                <span class="phase-tag">平台突破量</span>
+                <button type="button" class="tag-chip position-tag" data-tag="刺客仓" data-context="候选层级：短线趋势股；建议仓位：刺客仓" title="点击查看「刺客仓」解释" style="background:#e74c3c;">刺客仓</button>
+                <button type="button" class="tag-chip level-tag" data-tag="短线趋势股" data-context="持仓周期与仓位建议：刺客仓" title="点击查看「短线趋势股」解释">短线趋势股</button>
+                <button type="button" class="tag-chip rating-badge" data-tag="危险" data-context="基本面评分约18.3；营收同比7.4%，ROE3.0%。" title="点击查看「危险」解释" style="background:#e74c3c;">基本面 危险</button>
+                <button type="button" class="tag-chip rating-badge" data-tag="良好" data-context="技术评分约70.0；量能阶段：平台突破量。" title="点击查看「良好」解释" style="background:#2980b9;">技术 良好</button>
+                <button type="button" class="tag-chip phase-tag" data-tag="平台突破量" data-context="" title="点击查看「平台突破量」解释">平台突破量</button>
                 
-                
+                <button type="button" class="tag-chip strategy-badge" data-tag="放量突破" data-context="" title="点击查看「放量突破」解释">放量突破</button>
+                <button type="button" class="tag-chip risk-tag" data-tag="筹码风险" data-context="" title="点击查看「筹码风险」解释">筹码风险</button>
             </div>
             <div class="ai-comment">💬 密封科技：营收增长7%，RSI 93 偏热，放量突破平台，可刺客仓参与。</div>
         </div>
 
         <div class="stock-card" style="border-left: 4px solid #e74c3c;">
             <div class="stock-header">
-                <span class="stock-code">600909</span>
-                <span class="stock-name"><a href="https://stockpage.10jqka.com.cn/600909/" target="_blank" rel="noopener noreferrer">华安证券</a></span>
+                <span class="stock-name"><a href="https://stockpage.10jqka.com.cn/600909/" target="_blank" rel="noopener noreferrer">华安证券</a> <span class="stock-meta">600909｜收盘价：7.12元</span></span>
                 
-                <span class="stock-score" style="color:#e74c3c;">45.0</span>
+                <span class="stock-score" style="color:#e74c3c;">18.0</span>
             </div>
-            <div class="stock-sector">行业: 华安证券
+            <div class="stock-sector">行业: 待补充行业
               
             </div>
             <div class="ratings">
-                <span class="rating-badge" style="background:#e74c3c;">基本面 危险</span>
-                <span class="rating-badge" style="background:#f39c12;">技术 一般</span>
-                <span class="phase-tag">主升加速量</span>
+                <button type="button" class="tag-chip position-tag" data-tag="刺客仓" data-context="候选层级：短线趋势股；建议仓位：刺客仓" title="点击查看「刺客仓」解释" style="background:#e74c3c;">刺客仓</button>
+                <button type="button" class="tag-chip level-tag" data-tag="短线趋势股" data-context="持仓周期与仓位建议：刺客仓" title="点击查看「短线趋势股」解释">短线趋势股</button>
+                <button type="button" class="tag-chip rating-badge" data-tag="危险" data-context="基本面评分约0.0；营收同比0.0%，ROE0.0%。" title="点击查看「危险」解释" style="background:#e74c3c;">基本面 危险</button>
+                <button type="button" class="tag-chip rating-badge" data-tag="一般" data-context="技术评分约50.0；量能阶段：主升加速量。" title="点击查看「一般」解释" style="background:#f39c12;">技术 一般</button>
+                <button type="button" class="tag-chip phase-tag" data-tag="主升加速量" data-context="" title="点击查看「主升加速量」解释">主升加速量</button>
                 
-                <span class="strategy-badge">海龟突破</span>
+                <button type="button" class="tag-chip strategy-badge" data-tag="海龟突破" data-context="" title="点击查看「海龟突破」解释">海龟突破</button><button type="button" class="tag-chip strategy-badge" data-tag="放量突破" data-context="" title="点击查看「放量突破」解释">放量突破</button>
+                <button type="button" class="tag-chip risk-tag" data-tag="筹码风险" data-context="" title="点击查看「筹码风险」解释">筹码风险</button>
             </div>
             <div class="ai-comment">💬 华安证券：RSI 84 偏热，主升加速，可刺客仓参与。</div>
         </div>
 
         <div class="stock-card" style="border-left: 4px solid #e74c3c;">
             <div class="stock-header">
-                <span class="stock-code">002747</span>
-                <span class="stock-name"><a href="https://stockpage.10jqka.com.cn/002747/" target="_blank" rel="noopener noreferrer">埃斯顿</a></span>
+                <span class="stock-name"><a href="https://stockpage.10jqka.com.cn/002747/" target="_blank" rel="noopener noreferrer">埃斯顿</a> <span class="stock-meta">002747｜收盘价：28.70元</span></span>
                 
-                <span class="stock-score" style="color:#e74c3c;">45.0</span>
+                <span class="stock-score" style="color:#e74c3c;">29.0</span>
             </div>
-            <div class="stock-sector">行业: 埃斯顿
+            <div class="stock-sector">行业: 待补充行业
               
             </div>
             <div class="ratings">
-                <span class="rating-badge" style="background:#e67e22;">基本面 警惕</span>
-                <span class="rating-badge" style="background:#f39c12;">技术 一般</span>
-                <span class="phase-tag">主升加速量</span>
+                <button type="button" class="tag-chip position-tag" data-tag="刺客仓" data-context="候选层级：短线趋势股；建议仓位：刺客仓" title="点击查看「刺客仓」解释" style="background:#e74c3c;">刺客仓</button>
+                <button type="button" class="tag-chip level-tag" data-tag="短线趋势股" data-context="持仓周期与仓位建议：刺客仓" title="点击查看「短线趋势股」解释">短线趋势股</button>
+                <button type="button" class="tag-chip rating-badge" data-tag="警惕" data-context="基本面评分约24.7；营收同比13.0%，ROE1.6%。" title="点击查看「警惕」解释" style="background:#e67e22;">基本面 警惕</button>
+                <button type="button" class="tag-chip rating-badge" data-tag="一般" data-context="技术评分约50.0；量能阶段：主升加速量。" title="点击查看「一般」解释" style="background:#f39c12;">技术 一般</button>
+                <button type="button" class="tag-chip phase-tag" data-tag="主升加速量" data-context="" title="点击查看「主升加速量」解释">主升加速量</button>
                 
-                <span class="strategy-badge">海龟突破</span>
+                <button type="button" class="tag-chip strategy-badge" data-tag="海龟突破" data-context="" title="点击查看「海龟突破」解释">海龟突破</button><button type="button" class="tag-chip strategy-badge" data-tag="放量突破" data-context="" title="点击查看「放量突破」解释">放量突破</button>
+                <button type="button" class="tag-chip risk-tag" data-tag="筹码风险" data-context="" title="点击查看「筹码风险」解释">筹码风险</button>
             </div>
             <div class="ai-comment">💬 埃斯顿：营收增长13%，RSI 86 偏热，主升加速，可刺客仓参与。</div>
         </div>
 
         <div class="stock-card" style="border-left: 4px solid #e74c3c;">
             <div class="stock-header">
-                <span class="stock-code">300809</span>
-                <span class="stock-name"><a href="https://stockpage.10jqka.com.cn/300809/" target="_blank" rel="noopener noreferrer">华辰装备</a></span>
+                <span class="stock-name"><a href="https://stockpage.10jqka.com.cn/300809/" target="_blank" rel="noopener noreferrer">华辰装备</a> <span class="stock-meta">300809｜收盘价：39.40元</span></span>
                 
-                <span class="stock-score" style="color:#e74c3c;">43.5</span>
+                <span class="stock-score" style="color:#e74c3c;">37.0</span>
             </div>
-            <div class="stock-sector">行业: 华辰装备
+            <div class="stock-sector">行业: 待补充行业
               
             </div>
             <div class="ratings">
-                <span class="rating-badge" style="background:#f39c12;">基本面 一般</span>
-                <span class="rating-badge" style="background:#f39c12;">技术 一般</span>
-                <span class="phase-tag">分歧换手量</span>
+                <button type="button" class="tag-chip position-tag" data-tag="刺客仓" data-context="候选层级：短线趋势股；建议仓位：刺客仓" title="点击查看「刺客仓」解释" style="background:#e74c3c;">刺客仓</button>
+                <button type="button" class="tag-chip level-tag" data-tag="短线趋势股" data-context="持仓周期与仓位建议：刺客仓" title="点击查看「短线趋势股」解释">短线趋势股</button>
+                <button type="button" class="tag-chip rating-badge" data-tag="一般" data-context="基本面评分约59.8；营收同比21.8%，ROE11.7%。" title="点击查看「一般」解释" style="background:#f39c12;">基本面 一般</button>
+                <button type="button" class="tag-chip rating-badge" data-tag="一般" data-context="技术评分约50.0；量能阶段：分歧换手量。" title="点击查看「一般」解释" style="background:#f39c12;">技术 一般</button>
+                <button type="button" class="tag-chip phase-tag" data-tag="分歧换手量" data-context="" title="点击查看「分歧换手量」解释">分歧换手量</button>
                 
-                
+                <button type="button" class="tag-chip neutral-tag" data-tag="无策略触发" data-context="今日未命中策略信号加分。" title="点击查看「无策略触发」解释">无策略触发</button>
+                <button type="button" class="tag-chip risk-tag" data-tag="筹码风险" data-context="" title="点击查看「筹码风险」解释">筹码风险</button>
             </div>
             <div class="ai-comment">💬 华辰装备：营收高增22%，RSI 75 偏热，分歧转一致，可刺客仓参与。</div>
         </div>
 
         <div class="stock-card" style="border-left: 4px solid #e74c3c;">
             <div class="stock-header">
-                <span class="stock-code">002881</span>
-                <span class="stock-name"><a href="https://stockpage.10jqka.com.cn/002881/" target="_blank" rel="noopener noreferrer">美格智能</a></span>
+                <span class="stock-name"><a href="https://stockpage.10jqka.com.cn/002881/" target="_blank" rel="noopener noreferrer">美格智能</a> <span class="stock-meta">002881｜收盘价：45.85元</span></span>
                 
-                <span class="stock-score" style="color:#e74c3c;">40.5</span>
+                <span class="stock-score" style="color:#e74c3c;">18.0</span>
             </div>
-            <div class="stock-sector">行业: 美格智能
+            <div class="stock-sector">行业: 待补充行业
               
             </div>
             <div class="ratings">
-                <span class="rating-badge" style="background:#e74c3c;">基本面 危险</span>
-                <span class="rating-badge" style="background:#f39c12;">技术 一般</span>
-                <span class="phase-tag">普通量能</span>
+                <button type="button" class="tag-chip position-tag" data-tag="刺客仓" data-context="候选层级：短线趋势股；建议仓位：刺客仓" title="点击查看「刺客仓」解释" style="background:#e74c3c;">刺客仓</button>
+                <button type="button" class="tag-chip level-tag" data-tag="短线趋势股" data-context="持仓周期与仓位建议：刺客仓" title="点击查看「短线趋势股」解释">短线趋势股</button>
+                <button type="button" class="tag-chip rating-badge" data-tag="危险" data-context="基本面评分约0.0；营收同比0.0%，ROE0.0%。" title="点击查看「危险」解释" style="background:#e74c3c;">基本面 危险</button>
+                <button type="button" class="tag-chip rating-badge" data-tag="一般" data-context="技术评分约50.0；量能阶段：普通量能。" title="点击查看「一般」解释" style="background:#f39c12;">技术 一般</button>
+                <button type="button" class="tag-chip phase-tag" data-tag="普通量能" data-context="" title="点击查看「普通量能」解释">普通量能</button>
                 
-                
+                <button type="button" class="tag-chip neutral-tag" data-tag="无策略触发" data-context="今日未命中策略信号加分。" title="点击查看「无策略触发」解释">无策略触发</button>
+                <button type="button" class="tag-chip risk-tag" data-tag="筹码风险" data-context="" title="点击查看「筹码风险」解释">筹码风险</button>
             </div>
             <div class="ai-comment">💬 美格智能：RSI 79 偏热，可刺客仓参与。</div>
         </div>
@@ -162,100 +238,110 @@ body { font-family: 'Segoe UI', Roboto, sans-serif; background: #f5f7fa; margin:
       
         <div class="stock-card" style="border-left: 4px solid #2980b9;">
             <div class="stock-header">
-                <span class="stock-code">688809</span>
-                <span class="stock-name"><a href="https://stockpage.10jqka.com.cn/688809/" target="_blank" rel="noopener noreferrer">强一股份</a></span>
+                <span class="stock-name"><a href="https://stockpage.10jqka.com.cn/688809/" target="_blank" rel="noopener noreferrer">强一股份</a> <span class="stock-meta">688809｜收盘价：484.90元</span></span>
                 
                 <span class="stock-score" style="color:#2980b9;">52.0</span>
             </div>
-            <div class="stock-sector">行业: 强一股份<span style="color:#7f8c8d;font-size:0.8em;"> →平稳24.1%</span>
+            <div class="stock-sector">行业: 待补充行业<span style="color:#7f8c8d;font-size:0.8em;"> →平稳24.1%</span>
               
             </div>
             <div class="ratings">
-                <span class="rating-badge" style="background:#27ae60;">基本面 优秀</span>
-                <span class="rating-badge" style="background:#f39c12;">技术 一般</span>
-                <span class="phase-tag">普通量能</span>
+                <button type="button" class="tag-chip position-tag" data-tag="卫星仓" data-context="候选层级：趋势成长股；建议仓位：卫星仓" title="点击查看「卫星仓」解释" style="background:#2980b9;">卫星仓</button>
+                <button type="button" class="tag-chip level-tag" data-tag="趋势成长股" data-context="持仓周期与仓位建议：卫星仓" title="点击查看「趋势成长股」解释">趋势成长股</button>
+                <button type="button" class="tag-chip rating-badge" data-tag="优秀" data-context="基本面评分约100.0；营收同比65.9%，ROE20.0%。" title="点击查看「优秀」解释" style="background:#27ae60;">基本面 优秀</button>
+                <button type="button" class="tag-chip rating-badge" data-tag="一般" data-context="技术评分约50.0；量能阶段：普通量能。" title="点击查看「一般」解释" style="background:#f39c12;">技术 一般</button>
+                <button type="button" class="tag-chip phase-tag" data-tag="普通量能" data-context="" title="点击查看「普通量能」解释">普通量能</button>
                 
-                
+                <button type="button" class="tag-chip neutral-tag" data-tag="无策略触发" data-context="今日未命中策略信号加分。" title="点击查看「无策略触发」解释">无策略触发</button>
+                <button type="button" class="tag-chip risk-tag" data-tag="筹码风险" data-context="" title="点击查看「筹码风险」解释">筹码风险</button>
             </div>
             <div class="ai-comment">💬 强一股份：营收高增66%，ROE 20%，RSI 62 多头健康，可卫星仓分批。</div>
         </div>
 
         <div class="stock-card" style="border-left: 4px solid #2980b9;">
             <div class="stock-header">
-                <span class="stock-code">605376</span>
-                <span class="stock-name"><a href="https://stockpage.10jqka.com.cn/605376/" target="_blank" rel="noopener noreferrer">博迁新材</a></span>
+                <span class="stock-name"><a href="https://stockpage.10jqka.com.cn/605376/" target="_blank" rel="noopener noreferrer">博迁新材</a> <span class="stock-meta">605376｜收盘价：139.36元</span></span>
                 
                 <span class="stock-score" style="color:#2980b9;">49.0</span>
             </div>
-            <div class="stock-sector">行业: 博迁新材<span style="color:#e74c3c;font-size:0.8em;"> ↑分散36.2%</span>
+            <div class="stock-sector">行业: 待补充行业<span style="color:#e74c3c;font-size:0.8em;"> ↑分散36.2%</span>
               
             </div>
             <div class="ratings">
-                <span class="rating-badge" style="background:#2980b9;">基本面 良好</span>
-                <span class="rating-badge" style="background:#f39c12;">技术 一般</span>
-                <span class="phase-tag">普通量能</span>
+                <button type="button" class="tag-chip position-tag" data-tag="卫星仓" data-context="候选层级：趋势成长股；建议仓位：卫星仓" title="点击查看「卫星仓」解释" style="background:#2980b9;">卫星仓</button>
+                <button type="button" class="tag-chip level-tag" data-tag="趋势成长股" data-context="持仓周期与仓位建议：卫星仓" title="点击查看「趋势成长股」解释">趋势成长股</button>
+                <button type="button" class="tag-chip rating-badge" data-tag="良好" data-context="基本面评分约63.4；营收同比21.8%，ROE13.5%。" title="点击查看「良好」解释" style="background:#2980b9;">基本面 良好</button>
+                <button type="button" class="tag-chip rating-badge" data-tag="一般" data-context="技术评分约50.0；量能阶段：普通量能。" title="点击查看「一般」解释" style="background:#f39c12;">技术 一般</button>
+                <button type="button" class="tag-chip phase-tag" data-tag="普通量能" data-context="" title="点击查看「普通量能」解释">普通量能</button>
                 
-                <span class="strategy-badge">RPS强势</span>
+                <button type="button" class="tag-chip strategy-badge" data-tag="RPS强势" data-context="" title="点击查看「RPS强势」解释">RPS强势</button>
+                <button type="button" class="tag-chip risk-tag" data-tag="筹码风险" data-context="" title="点击查看「筹码风险」解释">筹码风险</button>
             </div>
             <div class="ai-comment">💬 博迁新材：营收高增22%，RSI 62 多头健康，可卫星仓分批。</div>
         </div>
 
         <div class="stock-card" style="border-left: 4px solid #2980b9;">
             <div class="stock-header">
-                <span class="stock-code">688213</span>
-                <span class="stock-name"><a href="https://stockpage.10jqka.com.cn/688213/" target="_blank" rel="noopener noreferrer">XD思特威-W</a></span>
+                <span class="stock-name"><a href="https://stockpage.10jqka.com.cn/688213/" target="_blank" rel="noopener noreferrer">XD思特威-W</a> <span class="stock-meta">688213｜收盘价：108.82元</span></span>
                 
                 <span class="stock-score" style="color:#2980b9;">50.0</span>
             </div>
-            <div class="stock-sector">行业: XD思特<span style="color:#e74c3c;font-size:0.8em;"> ↑分散0.7%</span>
+            <div class="stock-sector">行业: 待补充行业<span style="color:#e74c3c;font-size:0.8em;"> ↑分散0.7%</span>
               
             </div>
             <div class="ratings">
-                <span class="rating-badge" style="background:#27ae60;">基本面 优秀</span>
-                <span class="rating-badge" style="background:#f39c12;">技术 一般</span>
-                <span class="phase-tag">普通量能</span>
+                <button type="button" class="tag-chip position-tag" data-tag="卫星仓" data-context="候选层级：趋势成长股；建议仓位：卫星仓" title="点击查看「卫星仓」解释" style="background:#2980b9;">卫星仓</button>
+                <button type="button" class="tag-chip level-tag" data-tag="趋势成长股" data-context="持仓周期与仓位建议：卫星仓" title="点击查看「趋势成长股」解释">趋势成长股</button>
+                <button type="button" class="tag-chip rating-badge" data-tag="优秀" data-context="基本面评分约100.0；营收同比51.3%，ROE21.1%。" title="点击查看「优秀」解释" style="background:#27ae60;">基本面 优秀</button>
+                <button type="button" class="tag-chip rating-badge" data-tag="一般" data-context="技术评分约50.0；量能阶段：普通量能。" title="点击查看「一般」解释" style="background:#f39c12;">技术 一般</button>
+                <button type="button" class="tag-chip phase-tag" data-tag="普通量能" data-context="" title="点击查看「普通量能」解释">普通量能</button>
                 
-                
+                <button type="button" class="tag-chip neutral-tag" data-tag="无策略触发" data-context="今日未命中策略信号加分。" title="点击查看「无策略触发」解释">无策略触发</button>
+                <button type="button" class="tag-chip risk-tag" data-tag="筹码风险" data-context="" title="点击查看「筹码风险」解释">筹码风险</button>
             </div>
             <div class="ai-comment">💬 XD思特威-W：营收高增51%，ROE 21%，RSI 69 多头健康，可卫星仓分批。</div>
         </div>
 
         <div class="stock-card" style="border-left: 4px solid #2980b9;">
             <div class="stock-header">
-                <span class="stock-code">688019</span>
-                <span class="stock-name"><a href="https://stockpage.10jqka.com.cn/688019/" target="_blank" rel="noopener noreferrer">安集科技</a></span>
+                <span class="stock-name"><a href="https://stockpage.10jqka.com.cn/688019/" target="_blank" rel="noopener noreferrer">安集科技</a> <span class="stock-meta">688019｜收盘价：304.79元</span></span>
                 
                 <span class="stock-score" style="color:#2980b9;">49.0</span>
             </div>
-            <div class="stock-sector">行业: 安集科技<span style="color:#7f8c8d;font-size:0.8em;"> →平稳2.8%</span>
+            <div class="stock-sector">行业: 待补充行业<span style="color:#7f8c8d;font-size:0.8em;"> →平稳2.8%</span>
               
             </div>
             <div class="ratings">
-                <span class="rating-badge" style="background:#27ae60;">基本面 优秀</span>
-                <span class="rating-badge" style="background:#f39c12;">技术 一般</span>
-                <span class="phase-tag">普通量能</span>
+                <button type="button" class="tag-chip position-tag" data-tag="卫星仓" data-context="候选层级：趋势成长股；建议仓位：卫星仓" title="点击查看「卫星仓」解释" style="background:#2980b9;">卫星仓</button>
+                <button type="button" class="tag-chip level-tag" data-tag="趋势成长股" data-context="持仓周期与仓位建议：卫星仓" title="点击查看「趋势成长股」解释">趋势成长股</button>
+                <button type="button" class="tag-chip rating-badge" data-tag="优秀" data-context="基本面评分约100.0；营收同比36.5%，ROE25.2%。" title="点击查看「优秀」解释" style="background:#27ae60;">基本面 优秀</button>
+                <button type="button" class="tag-chip rating-badge" data-tag="一般" data-context="技术评分约50.0；量能阶段：普通量能。" title="点击查看「一般」解释" style="background:#f39c12;">技术 一般</button>
+                <button type="button" class="tag-chip phase-tag" data-tag="普通量能" data-context="" title="点击查看「普通量能」解释">普通量能</button>
                 
-                
+                <button type="button" class="tag-chip neutral-tag" data-tag="无策略触发" data-context="今日未命中策略信号加分。" title="点击查看「无策略触发」解释">无策略触发</button>
+                <button type="button" class="tag-chip risk-tag" data-tag="筹码风险" data-context="" title="点击查看「筹码风险」解释">筹码风险</button>
             </div>
             <div class="ai-comment">💬 安集科技：营收高增36%，ROE 25%，RSI 64 多头健康，可卫星仓分批。</div>
         </div>
 
         <div class="stock-card" style="border-left: 4px solid #2980b9;">
             <div class="stock-header">
-                <span class="stock-code">603390</span>
-                <span class="stock-name"><a href="https://stockpage.10jqka.com.cn/603390/" target="_blank" rel="noopener noreferrer">通达电气</a></span>
+                <span class="stock-name"><a href="https://stockpage.10jqka.com.cn/603390/" target="_blank" rel="noopener noreferrer">通达电气</a> <span class="stock-meta">603390｜收盘价：14.28元</span></span>
                 
                 <span class="stock-score" style="color:#2980b9;">48.0</span>
             </div>
-            <div class="stock-sector">行业: 通达电气<span style="color:#7f8c8d;font-size:0.8em;"> →平稳19.0%</span>
+            <div class="stock-sector">行业: 待补充行业<span style="color:#7f8c8d;font-size:0.8em;"> →平稳19.0%</span>
               
             </div>
             <div class="ratings">
-                <span class="rating-badge" style="background:#27ae60;">基本面 优秀</span>
-                <span class="rating-badge" style="background:#f39c12;">技术 一般</span>
-                <span class="phase-tag">普通量能</span>
+                <button type="button" class="tag-chip position-tag" data-tag="卫星仓" data-context="候选层级：趋势成长股；建议仓位：卫星仓" title="点击查看「卫星仓」解释" style="background:#2980b9;">卫星仓</button>
+                <button type="button" class="tag-chip level-tag" data-tag="趋势成长股" data-context="持仓周期与仓位建议：卫星仓" title="点击查看「趋势成长股」解释">趋势成长股</button>
+                <button type="button" class="tag-chip rating-badge" data-tag="优秀" data-context="基本面评分约100.0；营收同比64.8%，ROE3.4%。" title="点击查看「优秀」解释" style="background:#27ae60;">基本面 优秀</button>
+                <button type="button" class="tag-chip rating-badge" data-tag="一般" data-context="技术评分约50.0；量能阶段：普通量能。" title="点击查看「一般」解释" style="background:#f39c12;">技术 一般</button>
+                <button type="button" class="tag-chip phase-tag" data-tag="普通量能" data-context="" title="点击查看「普通量能」解释">普通量能</button>
                 
-                
+                <button type="button" class="tag-chip neutral-tag" data-tag="无策略触发" data-context="今日未命中策略信号加分。" title="点击查看「无策略触发」解释">无策略触发</button>
+                <button type="button" class="tag-chip risk-tag" data-tag="筹码风险" data-context="" title="点击查看「筹码风险」解释">筹码风险</button>
             </div>
             <div class="ai-comment">💬 通达电气：营收高增65%，RSI 53 多头健康，可卫星仓分批。</div>
         </div>
@@ -265,100 +351,110 @@ body { font-family: 'Segoe UI', Roboto, sans-serif; background: #f5f7fa; margin:
       
         <div class="stock-card" style="border-left: 4px solid #27ae60;">
             <div class="stock-header">
-                <span class="stock-code">688525</span>
-                <span class="stock-name"><a href="https://stockpage.10jqka.com.cn/688525/" target="_blank" rel="noopener noreferrer">佰维存储</a></span>
+                <span class="stock-name"><a href="https://stockpage.10jqka.com.cn/688525/" target="_blank" rel="noopener noreferrer">佰维存储</a> <span class="stock-meta">688525｜收盘价：301.00元</span></span>
                 
                 <span class="stock-score" style="color:#27ae60;">61.0</span>
             </div>
-            <div class="stock-sector">行业: 佰维存储<span style="color:#e74c3c;font-size:0.8em;"> ↑分散23.1%</span>
+            <div class="stock-sector">行业: 待补充行业<span style="color:#e74c3c;font-size:0.8em;"> ↑分散23.1%</span>
               
             </div>
             <div class="ratings">
-                <span class="rating-badge" style="background:#27ae60;">基本面 优秀</span>
-                <span class="rating-badge" style="background:#f39c12;">技术 一般</span>
-                <span class="phase-tag">普通量能</span>
+                <button type="button" class="tag-chip position-tag" data-tag="核心仓" data-context="候选层级：核心成长股；建议仓位：核心仓" title="点击查看「核心仓」解释" style="background:#27ae60;">核心仓</button>
+                <button type="button" class="tag-chip level-tag" data-tag="核心成长股" data-context="持仓周期与仓位建议：核心仓" title="点击查看「核心成长股」解释">核心成长股</button>
+                <button type="button" class="tag-chip rating-badge" data-tag="优秀" data-context="基本面评分约100.0；营收同比341.5%，ROE42.0%。" title="点击查看「优秀」解释" style="background:#27ae60;">基本面 优秀</button>
+                <button type="button" class="tag-chip rating-badge" data-tag="一般" data-context="技术评分约50.0；量能阶段：普通量能。" title="点击查看「一般」解释" style="background:#f39c12;">技术 一般</button>
+                <button type="button" class="tag-chip phase-tag" data-tag="普通量能" data-context="" title="点击查看「普通量能」解释">普通量能</button>
                 
-                
+                <button type="button" class="tag-chip neutral-tag" data-tag="无策略触发" data-context="今日未命中策略信号加分。" title="点击查看「无策略触发」解释">无策略触发</button>
+                <button type="button" class="tag-chip risk-tag" data-tag="筹码风险" data-context="" title="点击查看「筹码风险」解释">筹码风险</button>
             </div>
             <div class="ai-comment">💬 佰维存储：营收高增342%，ROE 42%，RSI 59 多头健康，可核心仓建仓。</div>
         </div>
 
         <div class="stock-card" style="border-left: 4px solid #27ae60;">
             <div class="stock-header">
-                <span class="stock-code">001389</span>
-                <span class="stock-name"><a href="https://stockpage.10jqka.com.cn/001389/" target="_blank" rel="noopener noreferrer">广合科技</a></span>
+                <span class="stock-name"><a href="https://stockpage.10jqka.com.cn/001389/" target="_blank" rel="noopener noreferrer">广合科技</a> <span class="stock-meta">001389｜收盘价：178.90元</span></span>
                 
                 <span class="stock-score" style="color:#27ae60;">61.0</span>
             </div>
-            <div class="stock-sector">行业: 广合科技<span style="color:#e74c3c;font-size:0.8em;"> ↑分散28.1%</span>
+            <div class="stock-sector">行业: 待补充行业<span style="color:#e74c3c;font-size:0.8em;"> ↑分散28.1%</span>
               
             </div>
             <div class="ratings">
-                <span class="rating-badge" style="background:#27ae60;">基本面 优秀</span>
-                <span class="rating-badge" style="background:#f39c12;">技术 一般</span>
-                <span class="phase-tag">普通量能</span>
+                <button type="button" class="tag-chip position-tag" data-tag="核心仓" data-context="候选层级：核心成长股；建议仓位：核心仓" title="点击查看「核心仓」解释" style="background:#27ae60;">核心仓</button>
+                <button type="button" class="tag-chip level-tag" data-tag="核心成长股" data-context="持仓周期与仓位建议：核心仓" title="点击查看「核心成长股」解释">核心成长股</button>
+                <button type="button" class="tag-chip rating-badge" data-tag="优秀" data-context="基本面评分约100.0；营收同比46.9%，ROE29.2%。" title="点击查看「优秀」解释" style="background:#27ae60;">基本面 优秀</button>
+                <button type="button" class="tag-chip rating-badge" data-tag="一般" data-context="技术评分约50.0；量能阶段：普通量能。" title="点击查看「一般」解释" style="background:#f39c12;">技术 一般</button>
+                <button type="button" class="tag-chip phase-tag" data-tag="普通量能" data-context="" title="点击查看「普通量能」解释">普通量能</button>
                 
-                <span class="strategy-badge">RPS强势</span>
+                <button type="button" class="tag-chip strategy-badge" data-tag="RPS强势" data-context="" title="点击查看「RPS强势」解释">RPS强势</button>
+                <button type="button" class="tag-chip risk-tag" data-tag="筹码风险" data-context="" title="点击查看「筹码风险」解释">筹码风险</button>
             </div>
             <div class="ai-comment">💬 广合科技：营收高增47%，ROE 29%，RSI 60 多头健康，可核心仓建仓。</div>
         </div>
 
         <div class="stock-card" style="border-left: 4px solid #27ae60;">
             <div class="stock-header">
-                <span class="stock-code">688796</span>
-                <span class="stock-name"><a href="https://stockpage.10jqka.com.cn/688796/" target="_blank" rel="noopener noreferrer">百奥赛图</a></span>
+                <span class="stock-name"><a href="https://stockpage.10jqka.com.cn/688796/" target="_blank" rel="noopener noreferrer">百奥赛图</a> <span class="stock-meta">688796｜收盘价：105.78元</span></span>
                 
                 <span class="stock-score" style="color:#27ae60;">57.0</span>
             </div>
-            <div class="stock-sector">行业: 百奥赛图<span style="color:#7f8c8d;font-size:0.8em;"> →平稳0.0%</span>
+            <div class="stock-sector">行业: 待补充行业<span style="color:#7f8c8d;font-size:0.8em;"> →平稳0.0%</span>
               
             </div>
             <div class="ratings">
-                <span class="rating-badge" style="background:#27ae60;">基本面 优秀</span>
-                <span class="rating-badge" style="background:#f39c12;">技术 一般</span>
-                <span class="phase-tag">普通量能</span>
+                <button type="button" class="tag-chip position-tag" data-tag="核心仓" data-context="候选层级：核心成长股；建议仓位：核心仓" title="点击查看「核心仓」解释" style="background:#27ae60;">核心仓</button>
+                <button type="button" class="tag-chip level-tag" data-tag="核心成长股" data-context="持仓周期与仓位建议：核心仓" title="点击查看「核心成长股」解释">核心成长股</button>
+                <button type="button" class="tag-chip rating-badge" data-tag="优秀" data-context="基本面评分约100.0；营收同比40.6%，ROE16.9%。" title="点击查看「优秀」解释" style="background:#27ae60;">基本面 优秀</button>
+                <button type="button" class="tag-chip rating-badge" data-tag="一般" data-context="技术评分约50.0；量能阶段：普通量能。" title="点击查看「一般」解释" style="background:#f39c12;">技术 一般</button>
+                <button type="button" class="tag-chip phase-tag" data-tag="普通量能" data-context="" title="点击查看「普通量能」解释">普通量能</button>
                 
-                <span class="strategy-badge">RPS强势</span><span class="strategy-badge">金叉放量</span>
+                <button type="button" class="tag-chip strategy-badge" data-tag="RPS强势" data-context="" title="点击查看「RPS强势」解释">RPS强势</button><button type="button" class="tag-chip strategy-badge" data-tag="金叉放量" data-context="" title="点击查看「金叉放量」解释">金叉放量</button>
+                <button type="button" class="tag-chip risk-tag" data-tag="筹码风险" data-context="" title="点击查看「筹码风险」解释">筹码风险</button>
             </div>
             <div class="ai-comment">💬 百奥赛图：营收高增41%，RSI 64 多头健康，可核心仓建仓。</div>
         </div>
 
         <div class="stock-card" style="border-left: 4px solid #27ae60;">
             <div class="stock-header">
-                <span class="stock-code">001337</span>
-                <span class="stock-name"><a href="https://stockpage.10jqka.com.cn/001337/" target="_blank" rel="noopener noreferrer">四川黄金</a></span>
+                <span class="stock-name"><a href="https://stockpage.10jqka.com.cn/001337/" target="_blank" rel="noopener noreferrer">四川黄金</a> <span class="stock-meta">001337｜收盘价：54.98元</span></span>
                 
                 <span class="stock-score" style="color:#27ae60;">54.0</span>
             </div>
-            <div class="stock-sector">行业: 四川黄金<span style="color:#e74c3c;font-size:0.8em;"> ↑分散59.6%</span>
+            <div class="stock-sector">行业: 待补充行业<span style="color:#e74c3c;font-size:0.8em;"> ↑分散59.6%</span>
               
             </div>
             <div class="ratings">
-                <span class="rating-badge" style="background:#27ae60;">基本面 优秀</span>
-                <span class="rating-badge" style="background:#f39c12;">技术 一般</span>
-                <span class="phase-tag">普通量能</span>
+                <button type="button" class="tag-chip position-tag" data-tag="核心仓" data-context="候选层级：核心成长股；建议仓位：核心仓" title="点击查看「核心仓」解释" style="background:#27ae60;">核心仓</button>
+                <button type="button" class="tag-chip level-tag" data-tag="核心成长股" data-context="持仓周期与仓位建议：核心仓" title="点击查看「核心成长股」解释">核心成长股</button>
+                <button type="button" class="tag-chip rating-badge" data-tag="优秀" data-context="基本面评分约100.0；营收同比60.4%，ROE28.5%。" title="点击查看「优秀」解释" style="background:#27ae60;">基本面 优秀</button>
+                <button type="button" class="tag-chip rating-badge" data-tag="一般" data-context="技术评分约50.0；量能阶段：普通量能。" title="点击查看「一般」解释" style="background:#f39c12;">技术 一般</button>
+                <button type="button" class="tag-chip phase-tag" data-tag="普通量能" data-context="" title="点击查看「普通量能」解释">普通量能</button>
                 
-                
+                <button type="button" class="tag-chip neutral-tag" data-tag="无策略触发" data-context="今日未命中策略信号加分。" title="点击查看「无策略触发」解释">无策略触发</button>
+                <button type="button" class="tag-chip risk-tag" data-tag="筹码风险" data-context="" title="点击查看「筹码风险」解释">筹码风险</button>
             </div>
             <div class="ai-comment">💬 四川黄金：营收高增60%，ROE 28%，RSI 66 多头健康，可核心仓建仓。</div>
         </div>
 
         <div class="stock-card" style="border-left: 4px solid #27ae60;">
             <div class="stock-header">
-                <span class="stock-code">301031</span>
-                <span class="stock-name"><a href="https://stockpage.10jqka.com.cn/301031/" target="_blank" rel="noopener noreferrer">中熔电气</a></span>
+                <span class="stock-name"><a href="https://stockpage.10jqka.com.cn/301031/" target="_blank" rel="noopener noreferrer">中熔电气</a> <span class="stock-meta">301031｜收盘价：164.72元</span></span>
                 
                 <span class="stock-score" style="color:#27ae60;">54.0</span>
             </div>
-            <div class="stock-sector">行业: 中熔电气<span style="color:#e74c3c;font-size:0.8em;"> ↑分散19.8%</span>
+            <div class="stock-sector">行业: 待补充行业<span style="color:#e74c3c;font-size:0.8em;"> ↑分散19.8%</span>
               
             </div>
             <div class="ratings">
-                <span class="rating-badge" style="background:#27ae60;">基本面 优秀</span>
-                <span class="rating-badge" style="background:#f39c12;">技术 一般</span>
-                <span class="phase-tag">普通量能</span>
+                <button type="button" class="tag-chip position-tag" data-tag="核心仓" data-context="候选层级：核心成长股；建议仓位：核心仓" title="点击查看「核心仓」解释" style="background:#27ae60;">核心仓</button>
+                <button type="button" class="tag-chip level-tag" data-tag="核心成长股" data-context="持仓周期与仓位建议：核心仓" title="点击查看「核心成长股」解释">核心成长股</button>
+                <button type="button" class="tag-chip rating-badge" data-tag="优秀" data-context="基本面评分约100.0；营收同比52.9%，ROE29.7%。" title="点击查看「优秀」解释" style="background:#27ae60;">基本面 优秀</button>
+                <button type="button" class="tag-chip rating-badge" data-tag="一般" data-context="技术评分约50.0；量能阶段：普通量能。" title="点击查看「一般」解释" style="background:#f39c12;">技术 一般</button>
+                <button type="button" class="tag-chip phase-tag" data-tag="普通量能" data-context="" title="点击查看「普通量能」解释">普通量能</button>
                 
-                
+                <button type="button" class="tag-chip neutral-tag" data-tag="无策略触发" data-context="今日未命中策略信号加分。" title="点击查看「无策略触发」解释">无策略触发</button>
+                <button type="button" class="tag-chip risk-tag" data-tag="筹码风险" data-context="" title="点击查看「筹码风险」解释">筹码风险</button>
             </div>
             <div class="ai-comment">💬 中熔电气：营收高增53%，ROE 30%，可核心仓建仓。</div>
         </div>
@@ -366,7 +462,7 @@ body { font-family: 'Segoe UI', Roboto, sans-serif; background: #f5f7fa; margin:
   </div>
   <div class="watch-section">
     <h3> 候选池</h3>
-    <table><tr><th>代码</th><th>名称</th><th>综合评分</th><th>行业</th><th>涨跌幅</th><th>RSI</th><th>量能阶段</th><th>AI点评</th></tr><tr><td>603893</td><td><a href="https://stockpage.10jqka.com.cn/603893/" target="_blank" rel="noopener noreferrer">瑞芯微</a></td><td>53.0</td><td>瑞芯微</td><td>-3.56%</td><td>55.0</td><td>普通量能</td><td>瑞芯微：营收高增40%，ROE 26%，RSI 55 多头健康，建议观察等待。</td></tr><tr><td>301377</td><td><a href="https://stockpage.10jqka.com.cn/301377/" target="_blank" rel="noopener noreferrer">鼎泰高科</a></td><td>53.0</td><td>鼎泰高科</td><td>+4.36%</td><td>72.4</td><td>普通量能</td><td>鼎泰高科：营收高增92%，RSI 72 偏热，建议观察等待。</td></tr><tr><td>688411</td><td><a href="https://stockpage.10jqka.com.cn/688411/" target="_blank" rel="noopener noreferrer">海博思创</a></td><td>52.0</td><td>海博思创</td><td>-5.95%</td><td>55.6</td><td>普通量能</td><td>海博思创：营收高增40%，ROE 22%，RSI 56 多头健康，建议观察等待。</td></tr><tr><td>688313</td><td><a href="https://stockpage.10jqka.com.cn/688313/" target="_blank" rel="noopener noreferrer">仕佳光子</a></td><td>51.0</td><td>仕佳光子</td><td>-9.20%</td><td>67.8</td><td>普通量能</td><td>仕佳光子：营收高增98%，ROE 27%，RSI 68 多头健康，建议观察等待。</td></tr><tr><td>300990</td><td><a href="https://stockpage.10jqka.com.cn/300990/" target="_blank" rel="noopener noreferrer">同飞股份</a></td><td>50.0</td><td>同飞股份</td><td>-9.62%</td><td>61.7</td><td>普通量能</td><td>同飞股份：营收高增33%，RSI 62 多头健康，建议观察等待。</td></tr><tr><td>688401</td><td><a href="https://stockpage.10jqka.com.cn/688401/" target="_blank" rel="noopener noreferrer">路维光电</a></td><td>50.0</td><td>路维光电</td><td>-6.47%</td><td>58.6</td><td>普通量能</td><td>路维光电：营收高增32%，RSI 59 多头健康，建议观察等待。</td></tr><tr><td>688536</td><td><a href="https://stockpage.10jqka.com.cn/688536/" target="_blank" rel="noopener noreferrer">思瑞浦</a></td><td>49.0</td><td>思瑞浦</td><td>-7.83%</td><td>68.2</td><td>普通量能</td><td>思瑞浦：营收高增76%，RSI 68 多头健康，建议观察等待。</td></tr><tr><td>301071</td><td><a href="https://stockpage.10jqka.com.cn/301071/" target="_blank" rel="noopener noreferrer">力量钻石</a></td><td>49.0</td><td>力量钻石</td><td>-2.75%</td><td>67.1</td><td>普通量能</td><td>力量钻石：营收高增56%，RSI 67 多头健康，建议观察等待。</td></tr><tr><td>002297</td><td><a href="https://stockpage.10jqka.com.cn/002297/" target="_blank" rel="noopener noreferrer">博云新材</a></td><td>49.0</td><td>博云新材</td><td>+4.88%</td><td>58.0</td><td>分歧换手量</td><td>博云新材：营收高增28%，RSI 58 多头健康，分歧转一致，建议观察等待。</td></tr><tr><td>301217</td><td><a href="https://stockpage.10jqka.com.cn/301217/" target="_blank" rel="noopener noreferrer">铜冠铜箔</a></td><td>49.0</td><td>铜冠铜箔</td><td>-5.75%</td><td>66.5</td><td>缩量回踩</td><td>铜冠铜箔：营收高增42%，RSI 66 多头健康，缩量回踩企稳，建议观察等待。</td></tr></table>
+    <table><tr><th>股票</th><th>候选层级</th><th>建议仓位类型</th><th>综合评分</th><th>行业</th><th>触发策略</th><th>风险标签</th><th>AI点评</th></tr><tr><td><a href="https://stockpage.10jqka.com.cn/603893/" target="_blank" rel="noopener noreferrer">瑞芯微</a> <span class="stock-meta">603893｜收盘价：187.10元</span></td><td><button type="button" class="tag-chip level-tag" data-tag="核心成长股" data-context="" title="点击查看「核心成长股」解释">核心成长股</button></td><td><button type="button" class="tag-chip position-tag" data-tag="核心仓" data-context="" title="点击查看「核心仓」解释">核心仓</button></td><td>53.0</td><td>待补充行业</td><td><button type="button" class="tag-chip neutral-tag" data-tag="无策略触发" data-context="今日未命中策略信号加分。" title="点击查看「无策略触发」解释">无策略触发</button></td><td><button type="button" class="tag-chip risk-tag" data-tag="筹码风险" data-context="" title="点击查看「筹码风险」解释">筹码风险</button></td><td>瑞芯微：营收高增40%，ROE 26%，RSI 55 多头健康，建议观察等待。</td></tr><tr><td><a href="https://stockpage.10jqka.com.cn/301377/" target="_blank" rel="noopener noreferrer">鼎泰高科</a> <span class="stock-meta">301377｜收盘价：258.86元</span></td><td><button type="button" class="tag-chip level-tag" data-tag="趋势成长股" data-context="" title="点击查看「趋势成长股」解释">趋势成长股</button></td><td><button type="button" class="tag-chip position-tag" data-tag="卫星仓" data-context="" title="点击查看「卫星仓」解释">卫星仓</button></td><td>53.0</td><td>待补充行业</td><td><button type="button" class="tag-chip strategy-badge" data-tag="RPS强势" data-context="" title="点击查看「RPS强势」解释">RPS强势</button><button type="button" class="tag-chip strategy-badge" data-tag="海龟突破" data-context="" title="点击查看「海龟突破」解释">海龟突破</button></td><td><button type="button" class="tag-chip risk-tag" data-tag="筹码风险" data-context="" title="点击查看「筹码风险」解释">筹码风险</button></td><td>鼎泰高科：营收高增92%，RSI 72 偏热，建议观察等待。</td></tr><tr><td><a href="https://stockpage.10jqka.com.cn/688411/" target="_blank" rel="noopener noreferrer">海博思创</a> <span class="stock-meta">688411｜收盘价：249.41元</span></td><td><button type="button" class="tag-chip level-tag" data-tag="核心成长股" data-context="" title="点击查看「核心成长股」解释">核心成长股</button></td><td><button type="button" class="tag-chip position-tag" data-tag="核心仓" data-context="" title="点击查看「核心仓」解释">核心仓</button></td><td>52.0</td><td>待补充行业</td><td><button type="button" class="tag-chip neutral-tag" data-tag="无策略触发" data-context="今日未命中策略信号加分。" title="点击查看「无策略触发」解释">无策略触发</button></td><td><button type="button" class="tag-chip risk-tag" data-tag="筹码风险" data-context="" title="点击查看「筹码风险」解释">筹码风险</button></td><td>海博思创：营收高增40%，ROE 22%，RSI 56 多头健康，建议观察等待。</td></tr><tr><td><a href="https://stockpage.10jqka.com.cn/688313/" target="_blank" rel="noopener noreferrer">仕佳光子</a> <span class="stock-meta">688313｜收盘价：167.88元</span></td><td><button type="button" class="tag-chip level-tag" data-tag="核心成长股" data-context="" title="点击查看「核心成长股」解释">核心成长股</button></td><td><button type="button" class="tag-chip position-tag" data-tag="核心仓" data-context="" title="点击查看「核心仓」解释">核心仓</button></td><td>51.0</td><td>待补充行业</td><td><button type="button" class="tag-chip neutral-tag" data-tag="无策略触发" data-context="今日未命中策略信号加分。" title="点击查看「无策略触发」解释">无策略触发</button></td><td><button type="button" class="tag-chip risk-tag" data-tag="筹码风险" data-context="" title="点击查看「筹码风险」解释">筹码风险</button></td><td>仕佳光子：营收高增98%，ROE 27%，RSI 68 多头健康，建议观察等待。</td></tr><tr><td><a href="https://stockpage.10jqka.com.cn/300990/" target="_blank" rel="noopener noreferrer">同飞股份</a> <span class="stock-meta">300990｜收盘价：94.00元</span></td><td><button type="button" class="tag-chip level-tag" data-tag="核心成长股" data-context="" title="点击查看「核心成长股」解释">核心成长股</button></td><td><button type="button" class="tag-chip position-tag" data-tag="核心仓" data-context="" title="点击查看「核心仓」解释">核心仓</button></td><td>50.0</td><td>待补充行业</td><td><button type="button" class="tag-chip neutral-tag" data-tag="无策略触发" data-context="今日未命中策略信号加分。" title="点击查看「无策略触发」解释">无策略触发</button></td><td><button type="button" class="tag-chip risk-tag" data-tag="筹码风险" data-context="" title="点击查看「筹码风险」解释">筹码风险</button></td><td>同飞股份：营收高增33%，RSI 62 多头健康，建议观察等待。</td></tr><tr><td><a href="https://stockpage.10jqka.com.cn/688401/" target="_blank" rel="noopener noreferrer">路维光电</a> <span class="stock-meta">688401｜收盘价：69.52元</span></td><td><button type="button" class="tag-chip level-tag" data-tag="核心成长股" data-context="" title="点击查看「核心成长股」解释">核心成长股</button></td><td><button type="button" class="tag-chip position-tag" data-tag="核心仓" data-context="" title="点击查看「核心仓」解释">核心仓</button></td><td>50.0</td><td>待补充行业</td><td><button type="button" class="tag-chip neutral-tag" data-tag="无策略触发" data-context="今日未命中策略信号加分。" title="点击查看「无策略触发」解释">无策略触发</button></td><td><button type="button" class="tag-chip risk-tag" data-tag="筹码风险" data-context="" title="点击查看「筹码风险」解释">筹码风险</button></td><td>路维光电：营收高增32%，RSI 59 多头健康，建议观察等待。</td></tr><tr><td><a href="https://stockpage.10jqka.com.cn/688536/" target="_blank" rel="noopener noreferrer">思瑞浦</a> <span class="stock-meta">688536｜收盘价：289.70元</span></td><td><button type="button" class="tag-chip level-tag" data-tag="观察" data-context="" title="点击查看「观察」解释">观察</button></td><td><button type="button" class="tag-chip position-tag" data-tag="观察" data-context="" title="点击查看「观察」解释">观察</button></td><td>49.0</td><td>待补充行业</td><td><button type="button" class="tag-chip strategy-badge" data-tag="RPS强势" data-context="" title="点击查看「RPS强势」解释">RPS强势</button></td><td><button type="button" class="tag-chip risk-tag" data-tag="筹码风险" data-context="" title="点击查看「筹码风险」解释">筹码风险</button></td><td>思瑞浦：营收高增76%，RSI 68 多头健康，建议观察等待。</td></tr><tr><td><a href="https://stockpage.10jqka.com.cn/301071/" target="_blank" rel="noopener noreferrer">力量钻石</a> <span class="stock-meta">301071｜收盘价：59.69元</span></td><td><button type="button" class="tag-chip level-tag" data-tag="趋势成长股" data-context="" title="点击查看「趋势成长股」解释">趋势成长股</button></td><td><button type="button" class="tag-chip position-tag" data-tag="卫星仓" data-context="" title="点击查看「卫星仓」解释">卫星仓</button></td><td>49.0</td><td>待补充行业</td><td><button type="button" class="tag-chip strategy-badge" data-tag="RPS强势" data-context="" title="点击查看「RPS强势」解释">RPS强势</button></td><td><button type="button" class="tag-chip risk-tag" data-tag="筹码风险" data-context="" title="点击查看「筹码风险」解释">筹码风险</button></td><td>力量钻石：营收高增56%，RSI 67 多头健康，建议观察等待。</td></tr><tr><td><a href="https://stockpage.10jqka.com.cn/002297/" target="_blank" rel="noopener noreferrer">博云新材</a> <span class="stock-meta">002297｜收盘价：24.71元</span></td><td><button type="button" class="tag-chip level-tag" data-tag="趋势成长股" data-context="" title="点击查看「趋势成长股」解释">趋势成长股</button></td><td><button type="button" class="tag-chip position-tag" data-tag="卫星仓" data-context="" title="点击查看「卫星仓」解释">卫星仓</button></td><td>49.0</td><td>待补充行业</td><td><button type="button" class="tag-chip strategy-badge" data-tag="RPS强势" data-context="" title="点击查看「RPS强势」解释">RPS强势</button></td><td><button type="button" class="tag-chip risk-tag" data-tag="筹码风险" data-context="" title="点击查看「筹码风险」解释">筹码风险</button></td><td>博云新材：营收高增28%，RSI 58 多头健康，分歧转一致，建议观察等待。</td></tr><tr><td><a href="https://stockpage.10jqka.com.cn/301217/" target="_blank" rel="noopener noreferrer">铜冠铜箔</a> <span class="stock-meta">301217｜收盘价：82.93元</span></td><td><button type="button" class="tag-chip level-tag" data-tag="观察" data-context="" title="点击查看「观察」解释">观察</button></td><td><button type="button" class="tag-chip position-tag" data-tag="观察" data-context="" title="点击查看「观察」解释">观察</button></td><td>49.0</td><td>待补充行业</td><td><button type="button" class="tag-chip strategy-badge" data-tag="趋势回踩" data-context="" title="点击查看「趋势回踩」解释">趋势回踩</button></td><td><button type="button" class="tag-chip risk-tag" data-tag="筹码风险" data-context="" title="点击查看「筹码风险」解释">筹码风险</button></td><td>铜冠铜箔：营收高增42%，RSI 66 多头健康，缩量回踩企稳，建议观察等待。</td></tr></table>
   </div>
   <div class="risk-brief">
     <h3>🛡️ 风控简报</h3>
@@ -375,20 +471,58 @@ body { font-family: 'Segoe UI', Roboto, sans-serif; background: #f5f7fa; margin:
     <p>单笔止损不超过 -2%，连续亏损两笔请减半仓位，三笔暂停刺客仓操作。</p>
   </div>
 </div>
+<div class="tag-modal" id="tagModal" role="dialog" aria-modal="true" aria-labelledby="tagModalTitle">
+  <div class="tag-modal-card">
+    <button type="button" class="tag-modal-close" id="tagModalClose">关闭</button>
+    <h3 id="tagModalTitle">标签解释</h3>
+    <dl>
+      <dt>为什么触发</dt><dd id="tagWhy"></dd>
+      <dt>指标条件</dt><dd id="tagConditions"></dd>
+      <dt>策略逻辑</dt><dd id="tagLogic"></dd>
+      <dt>仓位影响</dt><dd id="tagPosition"></dd>
+      <dt>标签类型</dt><dd id="tagEffect"></dd>
+      <dt>本股上下文</dt><dd id="tagContext"></dd>
+    </dl>
+  </div>
+</div>
 <script>
-const ctx = document.getElementById('radarChart').getContext('2d');
-new Chart(ctx, {
-    type: 'radar',
-    data: {
-        labels: ['短线势能', '量能健康', '基本面', '趋势强度', '筹码结构'],
-        datasets: [
-            { label: '刺客仓', data: [np.float64(43.8), np.float64(96.0), np.float64(23.2), np.float64(70.0), np.float64(1.6)], borderColor: '#e74c3c', backgroundColor: 'rgba(231,76,60,0.1)' },
-            { label: '卫星仓', data: [np.float64(90.0), np.float64(68.0), np.float64(49.6), np.float64(90.0), np.float64(4.4)], borderColor: '#2980b9', backgroundColor: 'rgba(41,128,185,0.1)' },
-            { label: '核心仓', data: [np.float64(57.4), np.float64(5.6), np.float64(57.4), np.float64(62.0), np.float64(5.6)], borderColor: '#27ae60', backgroundColor: 'rgba(39,174,96,0.1)' }
-        ]
-    },
-    options: { responsive: true, scales: { r: { min: 0, max: 100 } } }
+const TAG_EXPLANATIONS = {"危险": {"why": "评分或风控指标落入高风险区间。", "conditions": "基本面/技术温度低于系统阈值，或出现明显风险标签。", "logic": "用于提醒先排雷再研究，避免只看单一高分。", "position": "降低仓位优先级，通常不作为主动买入依据。", "effect": "风险提示/减分项"}, "良好": {"why": "指标处于可接受但未到极强的区间。", "conditions": "基本面或技术评分达到良好阈值。", "logic": "说明该维度支持入池，但仍需结合趋势、量能和风险标签。", "position": "可作为对应仓位的辅助确认。", "effect": "加分项"}, "优秀": {"why": "指标处于系统定义的强势区间。", "conditions": "基本面或技术评分达到优秀阈值。", "logic": "表示该维度质量较高，增强候选优先级。", "position": "有助于提升核心仓/卫星仓配置权重。", "effect": "加分项"}, "一般": {"why": "指标没有明显优势，也未触发重大风险。", "conditions": "评分落在中性区间。", "logic": "作为中性提示，需要等待更多确认。", "position": "适合观察，不宜单独作为建仓依据。", "effect": "中性提示"}, "警惕": {"why": "部分指标接近风险阈值。", "conditions": "评分偏低、估值/量能/趋势不够稳。", "logic": "提醒降低预期并继续核实。", "position": "降低仓位或等待二次确认。", "effect": "风险提示"}, "核心仓": {"why": "股票满足核心成长股筛选或由观察池补位进入核心展示区。", "conditions": "重点看营收、ROE、扣非增速和综合评分。", "logic": "偏基本面和长期成长质量。", "position": "对应3-12个月配置思路。", "effect": "仓位分类"}, "卫星仓": {"why": "股票满足趋势成长筛选或由观察池补位进入卫星展示区。", "conditions": "重点看MA20向上、近20日涨幅、趋势强度。", "logic": "跟随中期趋势，同时保留成长筛选。", "position": "对应1-3个月趋势跟踪。", "effect": "仓位分类"}, "刺客仓": {"why": "股票满足短线活跃度筛选或由观察池补位进入刺客展示区。", "conditions": "重点看换手率、量比、成交额和短线综合评分。", "logic": "捕捉3-7日短线弹性。", "position": "小仓位、快进快出、严格止损。", "effect": "仓位分类"}, "短线趋势股": {"why": "短线成交活跃，适合按刺客仓观察。", "conditions": "换手率5%-20%、量比>1.5、成交额>2亿等。", "logic": "从短线势能和量能确认交易弹性。", "position": "建议仓位类型：刺客仓。", "effect": "候选层级"}, "趋势成长股": {"why": "中期趋势处于上行阶段。", "conditions": "MA20向上、近20日涨幅10%-35%等。", "logic": "用趋势强度筛出1-3个月跟踪标的。", "position": "建议仓位类型：卫星仓。", "effect": "候选层级"}, "核心成长股": {"why": "基本面质量满足核心成长要求。", "conditions": "营收>15%、ROE>12%、扣非>15%。", "logic": "用财务质量和综合评分筛长期候选。", "position": "建议仓位类型：核心仓。", "effect": "候选层级"}, "观察": {"why": "达到最低观察分，但未满足三仓核心条件。", "conditions": "综合评分达到观察阈值或进入补充池。", "logic": "保留跟踪，不直接视为买入信号。", "position": "等待趋势、量能或基本面进一步确认。", "effect": "中性提示"}, "剔除": {"why": "未达到候选要求或触发硬风险。", "conditions": "评分不足、连续下滑、解禁/质押等风险可能触发。", "logic": "用于减少高风险样本进入交易池。", "position": "不建议进入当日操作池。", "effect": "风险提示"}, "海龟突破": {"why": "收盘价突破前20日高点并有成交额确认。", "conditions": "收盘价>前20日最高点、成交额>2亿、实体阳线。", "logic": "经典突破跟随逻辑，过滤无量假突破。", "position": "卫星仓/核心仓加分，也可作为突破观察。", "effect": "加分项"}, "RPS强势": {"why": "横向涨幅排名靠前且接近阶段高点。", "conditions": "可用K线窗口涨幅排名前10%，收盘价在窗口高点90%以上。", "logic": "寻找市场相对强势股。", "position": "刺客仓/卫星仓加分。", "effect": "加分项"}, "定增利好": {"why": "近期存在定向增发公告。", "conditions": "akshare定增数据近7日内命中。", "logic": "跟踪资本运作或项目融资事件。", "position": "核心仓/卫星仓加分，仍需核实公告质量。", "effect": "加分项"}, "金叉放量": {"why": "短均线上穿中期均线且量能确认。", "conditions": "MA5上穿MA20，成交量>20日均量1.5倍。", "logic": "趋势拐点叠加资金活跃。", "position": "卫星仓加分。", "effect": "加分项"}, "涨停洗盘": {"why": "涨停后回落但关键支撑未破。", "conditions": "昨日涨停，今日收阴不破昨收，且放量。", "logic": "强势股分歧整理后的短线观察信号。", "position": "刺客仓加分。", "effect": "加分项"}, "旗形整理": {"why": "大涨后高位窄幅缩量整理。", "conditions": "40日涨幅>60%，近10日振幅<15%，今日缩量。", "logic": "强趋势后的整理延续形态。", "position": "刺客仓/卫星仓加分。", "effect": "加分项"}, "错杀低吸": {"why": "上升趋势中出现放量跌停。", "conditions": "MA20>MA60，今日跌停且成交量>20日均量2倍。", "logic": "识别趋势内极端杀跌后的左侧观察机会。", "position": "候选池加分，左侧低吸需严格风控。", "effect": "加分项/风险提示"}, "筹码风险": {"why": "筹码位置或资金流指标偏弱。", "conditions": "筹码位置得分低于45或主力资金持续流出。", "logic": "提醒股价即使有题材也可能缺乏资金承接。", "position": "降低仓位或等待资金回流。", "effect": "风险提示"}, "放量突破": {"why": "量能阶段显示突破或加速。", "conditions": "量比放大且涨幅/平台突破条件成立。", "logic": "用成交量确认价格突破有效性。", "position": "刺客仓/卫星仓的辅助加分信号。", "effect": "加分项"}, "趋势回踩": {"why": "趋势中出现缩量回调。", "conditions": "缩量回踩或价格接近关键均线。", "logic": "观察趋势股回踩后的低吸机会。", "position": "适合等待确认后小仓试错。", "effect": "中性偏机会"}, "高位滞涨量": {"why": "涨幅较高后放量但价格不再上攻。", "conditions": "近20日涨幅较大、量比高、当日涨幅弱。", "logic": "可能出现分歧或派发。", "position": "刺客仓需降权或回避。", "effect": "风险提示"}, "分歧换手量": {"why": "高换手伴随上涨，资金分歧较大。", "conditions": "换手率高且涨幅较强。", "logic": "短线资金换手充分，但波动会放大。", "position": "仅适合短线仓位。", "effect": "机会/风险并存"}, "主升加速量": {"why": "价格和量能同步加速。", "conditions": "量比>1.5且涨幅>5%。", "logic": "主升段动量确认。", "position": "刺客仓优先，注意追高风险。", "effect": "加分项"}, "平台突破量": {"why": "价格突破平台且量能放大。", "conditions": "量比>1.8且涨幅>3%。", "logic": "平台突破需要成交确认。", "position": "刺客仓/卫星仓辅助加分。", "effect": "加分项"}, "缩量回踩": {"why": "下跌或回调时成交缩小。", "conditions": "量比<0.7且当日下跌。", "logic": "抛压减轻，等待企稳确认。", "position": "观察或低吸候选。", "effect": "中性偏机会"}, "普通量能": {"why": "未触发显著放量或缩量结构。", "conditions": "量比和涨跌幅处于普通区间。", "logic": "量能没有提供额外确认。", "position": "仓位不因量能上调。", "effect": "中性提示"}, "无明显风险": {"why": "当前未触发系统风险标签。", "conditions": "防坑标签为空、筹码风险未触发。", "logic": "仅表示系统未识别明显风险，不代表无风险。", "position": "仍需人工复核公告和基本面。", "effect": "中性提示"}};
+const modal = document.getElementById('tagModal');
+const fields = {
+  title: document.getElementById('tagModalTitle'),
+  why: document.getElementById('tagWhy'),
+  conditions: document.getElementById('tagConditions'),
+  logic: document.getElementById('tagLogic'),
+  position: document.getElementById('tagPosition'),
+  effect: document.getElementById('tagEffect'),
+  context: document.getElementById('tagContext')
+};
+function fallbackExplanation(tag) {
+  return {
+    why: '该标签来自题材、风险或系统辅助分类，需要结合当日数据复核。',
+    conditions: '系统未配置专属阈值说明，按标签来源字段展示。',
+    logic: '作为辅助信息，不单独构成买卖依据。',
+    position: '不直接改变仓位，需结合综合评分和风险标签。',
+    effect: '辅助提示'
+  };
+}
+document.querySelectorAll('[data-tag]').forEach((el) => {
+  el.addEventListener('click', () => {
+    const tag = el.dataset.tag || '标签';
+    const info = TAG_EXPLANATIONS[tag] || fallbackExplanation(tag);
+    fields.title.textContent = tag;
+    fields.why.textContent = info.why;
+    fields.conditions.textContent = info.conditions;
+    fields.logic.textContent = info.logic;
+    fields.position.textContent = info.position;
+    fields.effect.textContent = info.effect;
+    fields.context.textContent = el.dataset.context || '本标签按当前行数据触发。';
+    modal.classList.add('open');
+  });
 });
+document.getElementById('tagModalClose').addEventListener('click', () => modal.classList.remove('open'));
+modal.addEventListener('click', (e) => { if (e.target === modal) modal.classList.remove('open'); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') modal.classList.remove('open'); });
 </script>
 </body>
 </html>
