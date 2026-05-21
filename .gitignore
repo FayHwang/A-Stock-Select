@@ -10,6 +10,11 @@ dist/
 build/
 data/raw/
 临时文件/
+选股报告_*.html
+选股结果_*.csv
+选股看板_*.xlsx
+vendor/UZI-Skill/
+.codex-backups/
 
 # Local assistant/editor settings
 .claude/
