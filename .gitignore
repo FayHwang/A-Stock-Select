@@ -23,3 +23,8 @@ vendor/UZI-Skill/
 # Runtime caches and local trading data
 private_placement_cache.json
 trade_log.json
+data/cache/
+*.zip
+.env
+.agents/
+skills-lock.json

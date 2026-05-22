@@ -1,0 +1,46 @@
+Tushare 8000积分接口实测结果
+生成日期: 2026-05-22
+token是否配置: 是
+
+当前8000积分实测可用接口:
+daily、pro_bar、stock_basic、fina_indicator、fina_indicator_vip、balancesheet、balancesheet_vip、cashflow、cashflow_vip、stk_factor_pro、cyq_chips、report_rc、broker_recommend、margin、margin_detail、top_list、moneyflow、pledge_stat、stk_holdernumber、index_daily
+
+当前不可用接口:
+无
+
+接口明细:
+- daily: 可用；行数=12；可补字段=open、high、low、close、volume、amount、pct_chg、trade_date
+- pro_bar: 可用；行数=12；可补字段=open、high、low、close、ma5(derived)、ma20(derived)、ma60(derived)
+- stock_basic: 可用；行数=1；可补字段=industry、sector/market、list_date、market、exchange、name、ts_code
+- fina_indicator: 可用；行数=1；可补字段=revenue_growth、deducted_profit_growth、roe、gross_margin、net_margin、ocf_to_profit、debt_to_asset
+- fina_indicator_vip: 可用；行数=1；可补字段=revenue_growth、deducted_profit_growth、roe、gross_margin、net_margin、ocf_to_profit、debt_to_asset
+- balancesheet: 可用；行数=1；可补字段=accounts_receivable_growth、inventory_growth、debt_to_asset、goodwill_risk、total_assets、total_liab
+- balancesheet_vip: 可用；行数=1；可补字段=accounts_receivable_growth、inventory_growth、debt_to_asset、goodwill_risk、total_assets、total_liab
+- cashflow: 可用；行数=1；可补字段=operating_cashflow_to_profit、free_cashflow、n_cashflow_act
+- cashflow_vip: 可用；行数=1；可补字段=operating_cashflow_to_profit、free_cashflow、n_cashflow_act
+- stk_factor_pro: 可用；行数=5；可补字段=ma5、ma20、ma60、macd、rsi、turnover_rate、volume_ratio
+- cyq_chips: 可用；行数=5；可补字段=chip_concentration、chip_pressure、profit_pressure
+- report_rc: 可用；行数=5；可补字段=earnings_forecast、forecast_revenue、forecast_net_profit、forecast_eps、forecast_roe、forecast_pe、report_rating
+- broker_recommend: 可用；行数=5；可补字段=broker_gold_stock、institution_attention
+- margin: 可用；行数=36；可补字段=margin_change
+- margin_detail: 可用；行数=12；可补字段=margin_change
+- top_list: 可用；行数=0；可补字段=dragon_tiger、institution_buy_sell
+- moneyflow: 可用；行数=12；可补字段=moneyflow_signal
+- pledge_stat: 可用；行数=1060；可补字段=pledge_ratio
+- stk_holdernumber: 可用；行数=5；可补字段=shareholder_count_change
+- index_daily: 可用；行数=12；可补字段=index trend、market environment
+
+已经可由Tushare补齐/校验的字段:
+accounts_receivable_growth、amount、broker_gold_stock、chip_concentration、chip_pressure、close、debt_to_asset、deducted_profit_growth、dragon_tiger、earnings_forecast、exchange、forecast_eps、forecast_net_profit、forecast_pe、forecast_revenue、forecast_roe、free_cashflow、goodwill_risk、gross_margin、high、index trend、industry、institution_attention、institution_buy_sell、inventory_growth、list_date、low、ma20、ma20(derived)、ma5、ma5(derived)、ma60、ma60(derived)、macd、margin_change、market、market environment、moneyflow_signal、n_cashflow_act、name、net_margin、ocf_to_profit、open、operating_cashflow_to_profit、pct_chg、pledge_ratio、profit_pressure、report_rating、revenue_growth、roe、rsi、sector/market、shareholder_count_change、total_assets、total_liab、trade_date、ts_code、turnover_rate、volume、volume_ratio
+
+仍缺失或需要继续确认的字段:
+无
+
+可能需要10000积分以上或更高权限的字段/接口:
+stk_factor_pro、cyq_chips、fina_indicator_vip、balancesheet_vip、cashflow_vip、部分 report_rc / broker_recommend 字段
+
+不能依赖Tushare直接解决、需人工或代理计算的字段:
+产业唯一性、卖水人/铲子股、核心客户认证壁垒、订单真实性、产能释放节奏、核心逻辑是否证伪
+
+字段接入说明:
+已接入字段以主程序运行后的 data_source_audit.json 为准；本报告只记录接口实测能力。

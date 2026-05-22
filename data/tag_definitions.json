@@ -1,371 +1,957 @@
 {
-  "低估修复": {
-    "type": "价值信号",
-    "effect": "加分",
-    "explanation": "估值处在相对低位，且收入没有明显恶化，存在估值修复空间。",
-    "trigger": "市盈率低于20、市净率低于2，且营收增速不为负。",
-    "fields": ["市盈率", "市净率", "营收同比%"],
-    "position_impact": "更适合卫星仓和核心仓做估值安全垫，不单独支持刺客仓追涨。",
-    "missing_policy": "缺少估值或营收字段时不触发，评分按保守中性处理。"
-  },
-  "估值安全垫": {
-    "type": "价值信号",
-    "effect": "加分",
-    "explanation": "PE/PB 未明显透支，估值压力相对可控。",
-    "trigger": "市盈率低于30且市净率低于3。",
-    "fields": ["市盈率", "市净率"],
-    "position_impact": "提升卫星仓和核心仓的容错率，对刺客仓仅作为辅助确认。",
-    "missing_policy": "缺少 PE/PB 时不触发，不把缺失当成高估。"
-  },
-  "估值偏贵": {
-    "type": "风险信号",
-    "effect": "风险提示",
-    "explanation": "估值高于常规阈值，后续需要业绩兑现支撑。",
-    "trigger": "市盈率高于60或市净率高于8。",
-    "fields": ["市盈率", "市净率"],
-    "position_impact": "刺客仓可短线但不宜追高，卫星仓和核心仓需要降低仓位或等待业绩确认。",
-    "missing_policy": "估值字段缺失时不判定偏贵。"
-  },
-  "安全边际不足": {
-    "type": "风险信号",
-    "effect": "减分",
-    "explanation": "估值或赔率不足，出现回撤时缺少基本面缓冲。",
-    "trigger": "估值明显偏高但增长或现金流验证不足。",
-    "fields": ["市盈率", "营收同比%", "经营现金流健康"],
-    "position_impact": "核心仓不得新增，卫星仓降低仓位，刺客仓只看短线纪律。",
-    "missing_policy": "缺少增长或现金流字段时标记为待确认，不直接触发。"
-  },
-  "估值透支": {
-    "type": "风险信号",
-    "effect": "风险提示",
-    "explanation": "估值极高，市场已经提前计入较多乐观预期。",
-    "trigger": "市盈率高于100或市净率高于12。",
-    "fields": ["市盈率", "市净率"],
-    "position_impact": "核心仓和卫星仓应回避新增，刺客仓仅可按事件短线处理。",
-    "missing_policy": "估值字段缺失时不触发。"
-  },
-  "成长加速": {
-    "type": "成长信号",
-    "effect": "加分",
-    "explanation": "营收和扣非利润同步较快增长，基本面动能增强。",
-    "trigger": "营收同比不低于30%，且扣非净利润增速不低于30%。",
-    "fields": ["营收同比%", "扣非净利润增速%"],
-    "position_impact": "提升核心仓和卫星仓优先级，刺客仓可作为趋势持续性确认。",
-    "missing_policy": "缺少任一成长字段时不触发，业绩验证分按保守中性处理。"
-  },
-  "业绩拐点": {
-    "type": "成长信号",
-    "effect": "加分",
-    "explanation": "收入和利润从低位转向改善，需要后续财报继续验证。",
-    "trigger": "营收或扣非利润由负转正，或利润改善明显快于收入。",
-    "fields": ["营收同比%", "扣非净利润增速%", "历史财报"],
-    "position_impact": "更适合作为卫星仓观察信号，核心仓需要连续财报确认。",
-    "missing_policy": "缺少历史财报时暂不自动判断。"
-  },
-  "营收放量": {
-    "type": "成长信号",
-    "effect": "加分",
-    "explanation": "收入端增长较快，说明需求或产能释放已有初步体现。",
-    "trigger": "营收同比不低于20%。",
-    "fields": ["营收同比%"],
-    "position_impact": "提升趋势成长股和核心成长股可信度。",
-    "missing_policy": "营收字段缺失时不触发。"
-  },
-  "利润弹性": {
-    "type": "成长信号",
-    "effect": "加分",
-    "explanation": "扣非利润增速明显高于收入增速，可能体现经营杠杆或费用改善。",
-    "trigger": "扣非净利润增速高于营收增速10个百分点以上，且扣非增速不低于25%。",
-    "fields": ["营收同比%", "扣非净利润增速%"],
-    "position_impact": "卫星仓和核心仓加分，但需要排除一次性因素。",
-    "missing_policy": "缺少收入或利润字段时不触发。"
-  },
-  "成长失速": {
-    "type": "风险信号",
-    "effect": "减分",
-    "explanation": "收入或扣非利润转弱，成长逻辑需要重新验证。",
-    "trigger": "营收同比为负，或扣非净利润增速低于-10%。",
-    "fields": ["营收同比%", "扣非净利润增速%"],
-    "position_impact": "核心仓不得新增，卫星仓降权，刺客仓只保留技术性短线机会。",
-    "missing_policy": "缺数据不等于失速，只列入数据缺失审计。"
-  },
-  "现金流健康": {
-    "type": "质量信号",
-    "effect": "加分",
-    "explanation": "经营现金流能够支撑利润质量。",
-    "trigger": "经营现金流/净利润为正且处于健康区间，或现金流健康字段明确为健康。",
-    "fields": ["经营现金流健康", "经营现金流/净利润"],
-    "position_impact": "提升核心仓持有可信度，也能提高卫星仓质量权重。",
-    "missing_policy": "现金流缺失时不触发，不标记现金流风险。"
-  },
-  "现金流背离": {
-    "type": "风险信号",
-    "effect": "风险提示",
-    "explanation": "利润增长但经营现金流无法验证，盈利质量可能背离。",
-    "trigger": "经营现金流/净利润明显偏低或现金流健康字段为危险。",
-    "fields": ["经营现金流健康", "经营现金流/净利润", "扣非净利润增速%"],
-    "position_impact": "核心仓需要等待现金流确认，卫星仓降低仓位，刺客仓只看短线。",
-    "missing_policy": "现金流缺失时只提示数据缺失，不触发风险标签。"
-  },
-  "盈利质量良好": {
-    "type": "质量信号",
-    "effect": "加分",
-    "explanation": "ROE 和扣非利润增速均较好，利润质量初步达标。",
-    "trigger": "ROE 不低于15%，且扣非净利润增速不低于15%。",
-    "fields": ["ROE%", "扣非净利润增速%"],
-    "position_impact": "核心仓优先级提高，卫星仓跟踪价值提高。",
-    "missing_policy": "缺少 ROE 或扣非字段时不触发。"
-  },
-  "盈利质量存疑": {
-    "type": "风险信号",
-    "effect": "风险提示",
-    "explanation": "盈利能力弱或利润增速转负，需要核实利润质量。",
-    "trigger": "ROE 低于5%，或扣非净利润增速为负。",
-    "fields": ["ROE%", "扣非净利润增速%"],
-    "position_impact": "核心仓和卫星仓降权，刺客仓不得因题材忽视财报风险。",
-    "missing_policy": "缺数据时不触发。"
-  },
-  "毛利率改善": {
-    "type": "质量信号",
-    "effect": "加分",
-    "explanation": "毛利率改善说明产品结构、价格或成本端可能变好。",
-    "trigger": "毛利率变化大于1个百分点。",
-    "fields": ["毛利率变化%"],
-    "position_impact": "核心仓和卫星仓加分，刺客仓作为题材兑现辅助。",
-    "missing_policy": "当前缺少毛利率变化时不触发。"
-  },
-  "毛利率承压": {
-    "type": "风险信号",
-    "effect": "减分",
-    "explanation": "毛利率下滑可能削弱盈利质量和成长兑现。",
-    "trigger": "毛利率变化低于-1个百分点。",
-    "fields": ["毛利率变化%"],
-    "position_impact": "核心仓需要复核，卫星仓降低仓位，刺客仓只看技术纪律。",
-    "missing_policy": "缺少毛利率数据时不触发。"
-  },
-  "杀猪盘嫌疑": {
-    "type": "风险信号",
-    "effect": "风险提示",
-    "explanation": "推广热度、话术、社群引流和基本面可能脱节。",
-    "trigger": "需要外接舆情、社交平台、推荐话术和异常 K 线交叉验证。",
-    "fields": ["舆情热度", "推荐话术", "K线异常", "基本面质量"],
-    "position_impact": "三类仓位都应回避或等待人工核验。",
-    "missing_policy": "未接入舆情源时不自动触发。"
-  },
-  "庄股嫌疑": {
-    "type": "风险信号",
-    "effect": "风险提示",
-    "explanation": "成交和换手结构异常，可能存在控盘或流动性陷阱。",
-    "trigger": "需要筹码集中度、股东人数、盘口和大宗交易数据验证。",
-    "fields": ["筹码集中度", "股东人数变化", "成交额亿", "换手率%"],
-    "position_impact": "刺客仓降低仓位，卫星仓和核心仓不新增。",
-    "missing_policy": "缺少筹码和盘口数据时不触发。"
-  },
-  "高位诱多": {
-    "type": "风险信号",
-    "effect": "风险提示",
-    "explanation": "阶段涨幅较大后出现偏热或量价背离，存在追高诱多风险。",
-    "trigger": "近20日涨幅高于35%、RSI 偏热且量能放大。",
-    "fields": ["近20日涨幅%", "RSI14", "量比_K"],
-    "position_impact": "刺客仓只允许纪律性交易，卫星仓和核心仓不追高。",
-    "missing_policy": "技术字段缺失时不触发。"
-  },
-  "筹码危险": {
-    "type": "风险信号",
-    "effect": "风险提示",
-    "explanation": "高位放量滞涨、放量跌破均线或连续冲高回落，存在资金派发风险。",
-    "trigger": "近20日涨幅较大且高位放量滞涨，或跌破 MA20 且放量，或高位长上影。",
-    "fields": ["近20日涨幅%", "量比_K", "涨跌幅%", "距MA20%", "最高", "开盘", "收盘价"],
-    "position_impact": "刺客仓应降低仓位或回避，卫星仓和核心仓不得新增。",
-    "missing_policy": "筹码、量能或 K 线字段缺失时不触发，只在审计中标记缺失。"
-  },
-  "放量派发": {
-    "type": "风险信号",
-    "effect": "风险提示",
-    "explanation": "高位放量但价格走弱，可能是资金兑现。",
-    "trigger": "近20日涨幅高于30%、量比高于2且当日涨跌幅不强。",
-    "fields": ["近20日涨幅%", "量比_K", "涨跌幅%"],
-    "position_impact": "刺客仓回避追高，卫星仓减仓观察，核心仓等待风险释放。",
-    "missing_policy": "量能或涨幅缺失时不触发。"
-  },
-  "流动性陷阱": {
-    "type": "风险信号",
-    "effect": "风险提示",
-    "explanation": "成交额不足或换手过低，进出难度较高。",
-    "trigger": "成交额低于1亿元，或换手率低于0.5%且成交额低于2亿元。",
-    "fields": ["成交额亿", "换手率%"],
-    "position_impact": "刺客仓不优先，核心仓和卫星仓需要降低交易冲击。",
-    "missing_policy": "成交额缺失时标记数据缺失，不触发。"
-  },
-  "财报疑点": {
-    "type": "风险信号",
-    "effect": "风险提示",
-    "explanation": "应收、存货、现金流或商誉数据出现异常时需要人工复核。",
-    "trigger": "需要应收账款增速、存货增速、现金流和商誉数据交叉验证。",
-    "fields": ["应收账款增速", "存货增速", "经营现金流/净利润", "商誉风险"],
-    "position_impact": "核心仓必须复核，卫星仓降权，刺客仓不得忽视财报风险。",
-    "missing_policy": "未接入财务明细时不自动触发。"
-  },
-  "减持风险": {
-    "type": "风险信号",
-    "effect": "风险提示",
-    "explanation": "存在股东减持、解禁或潜在供给压力。",
-    "trigger": "未来30日解禁比例高于10%，或外接减持公告命中。",
-    "fields": ["未来30日解禁%", "减持公告"],
-    "position_impact": "三类仓位均需降低仓位或等待风险释放。",
-    "missing_policy": "未接入减持公告时只使用解禁字段，缺失则不触发。"
-  },
-  "商誉风险": {
-    "type": "风险信号",
-    "effect": "风险提示",
-    "explanation": "商誉占比高或存在减值风险，可能影响利润质量。",
-    "trigger": "商誉/净资产较高或商誉风险字段明确命中。",
-    "fields": ["商誉风险", "商誉", "净资产"],
-    "position_impact": "核心仓应回避或等待财报确认，卫星仓降低仓位。",
-    "missing_policy": "未接入商誉数据时不触发。"
-  },
-  "财报催化": {
-    "type": "催化信号",
-    "effect": "加分",
-    "explanation": "近期财报披露或业绩预告可能改变市场预期。",
-    "trigger": "需要公告日历或业绩预告数据命中。",
-    "fields": ["公告日历", "业绩预告"],
-    "position_impact": "卫星仓和核心仓可跟踪催化兑现。",
-    "missing_policy": "未接入公告日历时不触发。"
-  },
-  "政策催化": {
-    "type": "催化信号",
-    "effect": "加分",
-    "explanation": "行业政策或产业趋势对公司方向形成催化。",
-    "trigger": "政策事件或题材库命中公司所属行业。",
-    "fields": ["政策事件", "行业"],
-    "position_impact": "卫星仓提升关注度，刺客仓看短线资金反馈。",
-    "missing_policy": "未接入政策源时不触发。"
-  },
-  "订单催化": {
-    "type": "催化信号",
-    "effect": "加分",
-    "explanation": "订单、客户或产能验证基本面逻辑。",
-    "trigger": "订单公告、客户验证或产能数据命中。",
-    "fields": ["订单公告", "产能", "客户验证"],
-    "position_impact": "核心仓和卫星仓加分，需核实公告真实性。",
-    "missing_policy": "未接入订单数据源时不触发。"
-  },
-  "产能释放": {
-    "type": "催化信号",
-    "effect": "加分",
-    "explanation": "新增产能进入释放期，可能带动收入或利润改善。",
-    "trigger": "产能投放、募投项目或扩产公告进入兑现窗口。",
-    "fields": ["产能", "募投项目", "订单公告"],
-    "position_impact": "卫星仓和核心仓可跟踪兑现节奏。",
-    "missing_policy": "未接入产能数据时不触发。"
-  },
-  "涨价催化": {
-    "type": "催化信号",
-    "effect": "加分",
-    "explanation": "产品价格或行业价格上涨，可能改善盈利弹性。",
-    "trigger": "产品涨价、行业价格指数或公告确认。",
-    "fields": ["产品价格", "行业价格指数", "公告"],
-    "position_impact": "周期和材料类卫星仓加分，核心仓需验证持续性。",
-    "missing_policy": "未接入价格数据时不触发。"
-  },
-  "逻辑未证伪": {
-    "type": "催化信号",
-    "effect": "中性偏机会",
-    "explanation": "核心投资支柱尚未被最新数据破坏。",
-    "trigger": "营收、ROE、趋势和估值支柱大多维持。",
-    "fields": ["营收同比%", "ROE%", "MA20状态", "市盈率"],
-    "position_impact": "维持观察或原仓位，不单独加仓。",
-    "missing_policy": "关键字段缺失时显示待确认。"
-  },
-  "逻辑出现裂缝": {
-    "type": "风险信号",
-    "effect": "减分",
-    "explanation": "关键支柱恶化，原有投资逻辑需要复核。",
-    "trigger": "增长、盈利、趋势或估值支柱多个转弱。",
-    "fields": ["营收同比%", "扣非净利润增速%", "ROE%", "MA20状态"],
-    "position_impact": "核心仓和卫星仓降权，刺客仓严格止损。",
-    "missing_policy": "缺数据时不直接判定裂缝。"
-  },
   "海龟突破": {
+    "name": "海龟突破",
+    "category": "技术量价标签",
     "type": "技术信号",
     "effect": "加分",
-    "explanation": "股价突破前20日高点，并满足成交额和阳线过滤，代表短线趋势资金主动进攻。",
-    "trigger": "收盘价突破前20日最高点、成交额大于2亿元且为阳线。",
-    "fields": ["收盘价", "最高", "成交额亿", "开盘"],
-    "position_impact": "更适合短线趋势股/刺客仓和趋势成长股/卫星仓，不代表可以长期持有。",
-    "missing_policy": "K线或成交额缺失时不触发。"
+    "score_impact": 4,
+    "dimension": "筹码位置",
+    "explanation": "收盘价突破近20日高点并有成交额确认。",
+    "trigger_condition": "由 close/high/amount 满足系统阈值后触发。",
+    "position_impact": "提升对应仓位优先级。",
+    "data_required": [
+      "close",
+      "high",
+      "amount"
+    ],
+    "missing_data_policy": "缺少真实数据时不触发该加分标签，相关评分项按字段权重50%中性处理并标记待确认。"
   },
   "RPS强势": {
+    "name": "RPS强势",
+    "category": "技术量价标签",
     "type": "技术信号",
     "effect": "加分",
-    "explanation": "横向涨幅排名靠前，且股价接近阶段高点。",
-    "trigger": "可用K线窗口涨幅排名前10%，收盘价在窗口高点90%以上。",
-    "fields": ["_rps_pct", "_rps_high", "收盘价"],
-    "position_impact": "适合刺客仓和卫星仓确认强势，不自动提高核心仓权重。",
-    "missing_policy": "K线窗口不足时不触发。"
-  },
-  "放量突破": {
-    "type": "技术信号",
-    "effect": "加分",
-    "explanation": "价格上行时成交量同步放大，突破有效性更高。",
-    "trigger": "量能阶段为平台突破量或主升加速量。",
-    "fields": ["量能阶段", "量比_K", "涨跌幅%"],
-    "position_impact": "刺客仓优先，卫星仓可作为趋势确认。",
-    "missing_policy": "量能缺失时不触发。"
+    "score_impact": 5,
+    "dimension": "筹码位置",
+    "explanation": "横向相对强度处于市场前列。",
+    "trigger_condition": "由 _rps_pct/_rps_high 满足系统阈值后触发。",
+    "position_impact": "提升对应仓位优先级。",
+    "data_required": [
+      "_rps_pct",
+      "_rps_high"
+    ],
+    "missing_data_policy": "缺少真实数据时不触发该加分标签，相关评分项按字段权重50%中性处理并标记待确认。"
   },
   "均线多头": {
+    "name": "均线多头",
+    "category": "技术量价标签",
     "type": "技术信号",
     "effect": "加分",
-    "explanation": "价格位于关键均线之上，趋势结构较好。",
-    "trigger": "价格在MA20上方且MA20方向向上。",
-    "fields": ["MA20状态", "_above_ma20", "_ma20_up"],
-    "position_impact": "卫星仓加分，刺客仓提高胜率，核心仓作为持有稳定性辅助。",
-    "missing_policy": "均线缺失时不触发。"
+    "score_impact": 3,
+    "dimension": "可拿住程度",
+    "explanation": "MA20向上且价格位于关键均线之上。",
+    "trigger_condition": "由 ma20/ma60/_ma20_up 满足系统阈值后触发。",
+    "position_impact": "提升对应仓位优先级。",
+    "data_required": [
+      "ma20",
+      "ma60",
+      "_ma20_up"
+    ],
+    "missing_data_policy": "缺少真实数据时不触发该加分标签，相关评分项按字段权重50%中性处理并标记待确认。"
   },
-  "高紧旗形": {
+  "放量突破": {
+    "name": "放量突破",
+    "category": "技术量价标签",
     "type": "技术信号",
     "effect": "加分",
-    "explanation": "强势上涨后高位缩量整理，趋势可能延续。",
-    "trigger": "40日涨幅较大、近10日振幅收窄且成交量低于20日均量。",
-    "fields": ["K线", "成交量"],
-    "position_impact": "刺客仓和卫星仓加分，但必须防止向下破位。",
-    "missing_policy": "K线不足时不触发。"
-  },
-  "涨停洗盘": {
-    "type": "技术信号",
-    "effect": "加分",
-    "explanation": "涨停后分歧回落但不破关键支撑，仍有短线承接。",
-    "trigger": "昨日涨停、今日收阴不破昨收且放量。",
-    "fields": ["K线", "成交量"],
-    "position_impact": "刺客仓信号，必须严格止损。",
-    "missing_policy": "K线不足时不触发。"
-  },
-  "趋势回踩": {
-    "type": "技术信号",
-    "effect": "中性偏机会",
-    "explanation": "趋势中缩量回调，等待企稳确认。",
-    "trigger": "量能阶段为缩量回踩，或价格接近MA20。",
-    "fields": ["量能阶段", "距MA20%"],
-    "position_impact": "卫星仓可等待二次确认，刺客仓轻仓试错。",
-    "missing_policy": "量能或均线缺失时不触发。"
+    "score_impact": 3,
+    "dimension": "筹码位置",
+    "explanation": "价格突破同时量比放大。",
+    "trigger_condition": "由 volume_ratio/pct_chg 满足系统阈值后触发。",
+    "position_impact": "提升对应仓位优先级。",
+    "data_required": [
+      "volume_ratio",
+      "pct_chg"
+    ],
+    "missing_data_policy": "缺少真实数据时不触发该加分标签，相关评分项按字段权重50%中性处理并标记待确认。"
   },
   "缩量整理": {
+    "name": "缩量整理",
+    "category": "技术量价标签",
     "type": "技术信号",
-    "effect": "中性偏机会",
-    "explanation": "成交量收缩，抛压阶段性减弱。",
-    "trigger": "量比偏低且价格回调幅度可控。",
-    "fields": ["量比_K", "涨跌幅%"],
-    "position_impact": "以观察为主，等待方向选择。",
-    "missing_policy": "量能缺失时不触发。"
+    "effect": "加分",
+    "score_impact": 1,
+    "dimension": "可拿住程度",
+    "explanation": "趋势内缩量回踩，抛压暂不强。",
+    "trigger_condition": "由 volume_ratio/pct_chg 满足系统阈值后触发。",
+    "position_impact": "提升对应仓位优先级。",
+    "data_required": [
+      "volume_ratio",
+      "pct_chg"
+    ],
+    "missing_data_policy": "缺少真实数据时不触发该加分标签，相关评分项按字段权重50%中性处理并标记待确认。"
   },
-  "数据缺失影响评分": {
-    "type": "数据审计",
-    "effect": "待确认",
-    "explanation": "关键字段缺失，相关维度采用保守中性分处理。",
-    "trigger": "数据完整率低于70%。",
-    "fields": ["missing_fields", "data_completeness"],
-    "position_impact": "所有仓位都需要补数后再提高置信度。",
-    "missing_policy": "列出缺失字段，不直接判定为差。"
+  "趋势回踩": {
+    "name": "趋势回踩",
+    "category": "技术量价标签",
+    "type": "技术信号",
+    "effect": "中性",
+    "score_impact": 1,
+    "dimension": "可拿住程度",
+    "explanation": "趋势股回踩关键均线附近。",
+    "trigger_condition": "由 ma20/close 满足系统阈值后触发。",
+    "position_impact": "提升对应仓位优先级。",
+    "data_required": [
+      "ma20",
+      "close"
+    ],
+    "missing_data_policy": "缺少真实数据时不触发该加分标签，相关评分项按字段权重50%中性处理并标记待确认。"
+  },
+  "量价强势": {
+    "name": "量价强势",
+    "category": "技术量价标签",
+    "type": "技术信号",
+    "effect": "加分",
+    "score_impact": 3,
+    "dimension": "筹码位置",
+    "explanation": "价格与成交活跃度同步增强。",
+    "trigger_condition": "由 pct_chg/volume_ratio/amount 满足系统阈值后触发。",
+    "position_impact": "提升对应仓位优先级。",
+    "data_required": [
+      "pct_chg",
+      "volume_ratio",
+      "amount"
+    ],
+    "missing_data_policy": "缺少真实数据时不触发该加分标签，相关评分项按字段权重50%中性处理并标记待确认。"
+  },
+  "量价背离": {
+    "name": "量价背离",
+    "category": "技术量价标签",
+    "type": "技术信号",
+    "effect": "减分",
+    "score_impact": -2,
+    "dimension": "筹码位置",
+    "explanation": "放量但价格表现弱，承接需要复核。",
+    "trigger_condition": "由 pct_chg/volume_ratio 满足系统阈值后触发。",
+    "position_impact": "降低仓位优先级或要求复核。",
+    "data_required": [
+      "pct_chg",
+      "volume_ratio"
+    ],
+    "missing_data_policy": "缺少真实数据时不触发该风险标签，不直接扣分，相关评分项按字段权重50%中性处理。"
+  },
+  "波动收敛": {
+    "name": "波动收敛",
+    "category": "技术量价标签",
+    "type": "技术信号",
+    "effect": "中性",
+    "score_impact": 1,
+    "dimension": "可拿住程度",
+    "explanation": "短期振幅收窄，等待方向选择。",
+    "trigger_condition": "由 high/low/close 满足系统阈值后触发。",
+    "position_impact": "提升对应仓位优先级。",
+    "data_required": [
+      "high",
+      "low",
+      "close"
+    ],
+    "missing_data_policy": "缺少真实数据时不触发该加分标签，相关评分项按字段权重50%中性处理并标记待确认。"
+  },
+  "高位钝化": {
+    "name": "高位钝化",
+    "category": "技术量价标签",
+    "type": "技术信号",
+    "effect": "风险提示",
+    "score_impact": -2,
+    "dimension": "筹码位置",
+    "explanation": "涨幅较大后RSI或量能过热。",
+    "trigger_condition": "由 ret20/rsi/volume_ratio 满足系统阈值后触发。",
+    "position_impact": "降低仓位优先级或要求复核。",
+    "data_required": [
+      "ret20",
+      "rsi",
+      "volume_ratio"
+    ],
+    "missing_data_policy": "缺少真实数据时不触发该风险标签，不直接扣分，相关评分项按字段权重50%中性处理。"
+  },
+  "超买警戒": {
+    "name": "超买警戒",
+    "category": "技术量价标签",
+    "type": "技术信号",
+    "effect": "风险提示",
+    "score_impact": -2,
+    "dimension": "可拿住程度",
+    "explanation": "RSI明显偏高，追高性价比下降。",
+    "trigger_condition": "由 RSI14 满足系统阈值后触发。",
+    "position_impact": "降低仓位优先级或要求复核。",
+    "data_required": [
+      "RSI14"
+    ],
+    "missing_data_policy": "缺少真实数据时不触发该风险标签，不直接扣分，相关评分项按字段权重50%中性处理。"
+  },
+  "超跌修复": {
+    "name": "超跌修复",
+    "category": "技术量价标签",
+    "type": "技术信号",
+    "effect": "中性",
+    "score_impact": 1,
+    "dimension": "筹码位置",
+    "explanation": "短期超跌后出现修复信号。",
+    "trigger_condition": "由 RSI14/pct_chg 满足系统阈值后触发。",
+    "position_impact": "提升对应仓位优先级。",
+    "data_required": [
+      "RSI14",
+      "pct_chg"
+    ],
+    "missing_data_policy": "缺少真实数据时不触发该加分标签，相关评分项按字段权重50%中性处理并标记待确认。"
+  },
+  "营收放量": {
+    "name": "营收放量",
+    "category": "成长标签",
+    "type": "成长信号",
+    "effect": "加分",
+    "score_impact": 3,
+    "dimension": "业绩验证",
+    "explanation": "收入端增速较快，需求或产能释放已有体现。",
+    "trigger_condition": "由 营收同比% 满足系统阈值后触发。",
+    "position_impact": "提升对应仓位优先级。",
+    "data_required": [
+      "营收同比%"
+    ],
+    "missing_data_policy": "缺少真实数据时不触发该加分标签，相关评分项按字段权重50%中性处理并标记待确认。"
+  },
+  "利润弹性": {
+    "name": "利润弹性",
+    "category": "成长标签",
+    "type": "成长信号",
+    "effect": "加分",
+    "score_impact": 3,
+    "dimension": "业绩验证",
+    "explanation": "利润增速明显快于收入，经营杠杆改善。",
+    "trigger_condition": "由 营收同比%/扣非净利润增速% 满足系统阈值后触发。",
+    "position_impact": "提升对应仓位优先级。",
+    "data_required": [
+      "营收同比%",
+      "扣非净利润增速%"
+    ],
+    "missing_data_policy": "缺少真实数据时不触发该加分标签，相关评分项按字段权重50%中性处理并标记待确认。"
+  },
+  "成长加速": {
+    "name": "成长加速",
+    "category": "成长标签",
+    "type": "成长信号",
+    "effect": "加分",
+    "score_impact": 4,
+    "dimension": "业绩验证",
+    "explanation": "收入和扣非利润同步较快增长。",
+    "trigger_condition": "由 营收同比%/扣非净利润增速% 满足系统阈值后触发。",
+    "position_impact": "提升对应仓位优先级。",
+    "data_required": [
+      "营收同比%",
+      "扣非净利润增速%"
+    ],
+    "missing_data_policy": "缺少真实数据时不触发该加分标签，相关评分项按字段权重50%中性处理并标记待确认。"
+  },
+  "成长失速": {
+    "name": "成长失速",
+    "category": "成长标签",
+    "type": "成长信号",
+    "effect": "减分",
+    "score_impact": -4,
+    "dimension": "业绩验证",
+    "explanation": "收入或扣非利润明显转弱。",
+    "trigger_condition": "由 营收同比%/扣非净利润增速% 满足系统阈值后触发。",
+    "position_impact": "降低仓位优先级或要求复核。",
+    "data_required": [
+      "营收同比%",
+      "扣非净利润增速%"
+    ],
+    "missing_data_policy": "缺少真实数据时不触发该风险标签，不直接扣分，相关评分项按字段权重50%中性处理。"
+  },
+  "业绩拐点": {
+    "name": "业绩拐点",
+    "category": "成长标签",
+    "type": "成长信号",
+    "effect": "加分",
+    "score_impact": 3,
+    "dimension": "业绩验证",
+    "explanation": "低位收入或利润出现改善迹象。",
+    "trigger_condition": "由 营收同比%/扣非净利润增速% 满足系统阈值后触发。",
+    "position_impact": "提升对应仓位优先级。",
+    "data_required": [
+      "营收同比%",
+      "扣非净利润增速%"
+    ],
+    "missing_data_policy": "缺少真实数据时不触发该加分标签，相关评分项按字段权重50%中性处理并标记待确认。"
+  },
+  "扣非改善": {
+    "name": "扣非改善",
+    "category": "成长标签",
+    "type": "成长信号",
+    "effect": "加分",
+    "score_impact": 3,
+    "dimension": "业绩验证",
+    "explanation": "扣非利润增长改善，质量优于单看净利润。",
+    "trigger_condition": "由 扣非净利润增速% 满足系统阈值后触发。",
+    "position_impact": "提升对应仓位优先级。",
+    "data_required": [
+      "扣非净利润增速%"
+    ],
+    "missing_data_policy": "缺少真实数据时不触发该加分标签，相关评分项按字段权重50%中性处理并标记待确认。"
+  },
+  "ROE改善": {
+    "name": "ROE改善",
+    "category": "成长标签",
+    "type": "成长信号",
+    "effect": "加分",
+    "score_impact": 2,
+    "dimension": "业绩验证",
+    "explanation": "ROE达到较好水平或随利润改善。",
+    "trigger_condition": "由 ROE% 满足系统阈值后触发。",
+    "position_impact": "提升对应仓位优先级。",
+    "data_required": [
+      "ROE%"
+    ],
+    "missing_data_policy": "缺少真实数据时不触发该加分标签，相关评分项按字段权重50%中性处理并标记待确认。"
+  },
+  "ROE承压": {
+    "name": "ROE承压",
+    "category": "成长标签",
+    "type": "成长信号",
+    "effect": "减分",
+    "score_impact": -2,
+    "dimension": "业绩验证",
+    "explanation": "ROE偏低，盈利效率不足。",
+    "trigger_condition": "由 ROE% 满足系统阈值后触发。",
+    "position_impact": "降低仓位优先级或要求复核。",
+    "data_required": [
+      "ROE%"
+    ],
+    "missing_data_policy": "缺少真实数据时不触发该风险标签，不直接扣分，相关评分项按字段权重50%中性处理。"
+  },
+  "现金流健康": {
+    "name": "现金流健康",
+    "category": "质量标签",
+    "type": "质量信号",
+    "effect": "加分",
+    "score_impact": 3,
+    "dimension": "可拿住程度",
+    "explanation": "经营现金流对利润有支撑。",
+    "trigger_condition": "由 经营现金流/净利润 满足系统阈值后触发。",
+    "position_impact": "提升对应仓位优先级。",
+    "data_required": [
+      "经营现金流",
+      "净利润"
+    ],
+    "missing_data_policy": "缺少真实数据时不触发该加分标签，相关评分项按字段权重50%中性处理并标记待确认。"
+  },
+  "现金流背离": {
+    "name": "现金流背离",
+    "category": "质量标签",
+    "type": "质量信号",
+    "effect": "减分",
+    "score_impact": -4,
+    "dimension": "业绩验证",
+    "explanation": "利润与经营现金流背离。",
+    "trigger_condition": "由 经营现金流/净利润 满足系统阈值后触发。",
+    "position_impact": "降低仓位优先级或要求复核。",
+    "data_required": [
+      "经营现金流",
+      "净利润"
+    ],
+    "missing_data_policy": "缺少真实数据时不触发该风险标签，不直接扣分，相关评分项按字段权重50%中性处理。"
+  },
+  "盈利质量良好": {
+    "name": "盈利质量良好",
+    "category": "质量标签",
+    "type": "质量信号",
+    "effect": "加分",
+    "score_impact": 3,
+    "dimension": "业绩验证",
+    "explanation": "ROE和扣非利润共同支持盈利质量。",
+    "trigger_condition": "由 ROE%/扣非净利润增速% 满足系统阈值后触发。",
+    "position_impact": "提升对应仓位优先级。",
+    "data_required": [
+      "ROE%",
+      "扣非净利润增速%"
+    ],
+    "missing_data_policy": "缺少真实数据时不触发该加分标签，相关评分项按字段权重50%中性处理并标记待确认。"
+  },
+  "盈利质量存疑": {
+    "name": "盈利质量存疑",
+    "category": "质量标签",
+    "type": "质量信号",
+    "effect": "减分",
+    "score_impact": -3,
+    "dimension": "业绩验证",
+    "explanation": "ROE或扣非利润表现偏弱。",
+    "trigger_condition": "由 ROE%/扣非净利润增速% 满足系统阈值后触发。",
+    "position_impact": "降低仓位优先级或要求复核。",
+    "data_required": [
+      "ROE%",
+      "扣非净利润增速%"
+    ],
+    "missing_data_policy": "缺少真实数据时不触发该风险标签，不直接扣分，相关评分项按字段权重50%中性处理。"
+  },
+  "毛利率改善": {
+    "name": "毛利率改善",
+    "category": "质量标签",
+    "type": "质量信号",
+    "effect": "加分",
+    "score_impact": 2,
+    "dimension": "业绩验证",
+    "explanation": "毛利率环比或同比改善。",
+    "trigger_condition": "由 毛利率变化% 满足系统阈值后触发。",
+    "position_impact": "提升对应仓位优先级。",
+    "data_required": [
+      "毛利率变化%"
+    ],
+    "missing_data_policy": "缺少真实数据时不触发该加分标签，相关评分项按字段权重50%中性处理并标记待确认。"
+  },
+  "毛利率承压": {
+    "name": "毛利率承压",
+    "category": "质量标签",
+    "type": "质量信号",
+    "effect": "减分",
+    "score_impact": -2,
+    "dimension": "业绩验证",
+    "explanation": "毛利率下滑，价格或成本压力需要复核。",
+    "trigger_condition": "由 毛利率变化% 满足系统阈值后触发。",
+    "position_impact": "降低仓位优先级或要求复核。",
+    "data_required": [
+      "毛利率变化%"
+    ],
+    "missing_data_policy": "缺少真实数据时不触发该风险标签，不直接扣分，相关评分项按字段权重50%中性处理。"
+  },
+  "净利率改善": {
+    "name": "净利率改善",
+    "category": "质量标签",
+    "type": "质量信号",
+    "effect": "加分",
+    "score_impact": 2,
+    "dimension": "业绩验证",
+    "explanation": "净利率改善，费用或产品结构改善。",
+    "trigger_condition": "由 净利率变化% 满足系统阈值后触发。",
+    "position_impact": "提升对应仓位优先级。",
+    "data_required": [
+      "净利率变化%"
+    ],
+    "missing_data_policy": "缺少真实数据时不触发该加分标签，相关评分项按字段权重50%中性处理并标记待确认。"
+  },
+  "费用压力": {
+    "name": "费用压力",
+    "category": "质量标签",
+    "type": "质量信号",
+    "effect": "减分",
+    "score_impact": -2,
+    "dimension": "业绩验证",
+    "explanation": "净利率承压，费用或价格压力需复核。",
+    "trigger_condition": "由 净利率变化% 满足系统阈值后触发。",
+    "position_impact": "降低仓位优先级或要求复核。",
+    "data_required": [
+      "净利率变化%"
+    ],
+    "missing_data_policy": "缺少真实数据时不触发该风险标签，不直接扣分，相关评分项按字段权重50%中性处理。"
+  },
+  "应收压力": {
+    "name": "应收压力",
+    "category": "资产负债标签",
+    "type": "资产负债信号",
+    "effect": "风险提示",
+    "score_impact": -2,
+    "dimension": "业绩验证",
+    "explanation": "应收账款占资产比例偏高。",
+    "trigger_condition": "由 accounts_receiv/total_assets 满足系统阈值后触发。",
+    "position_impact": "降低仓位优先级或要求复核。",
+    "data_required": [
+      "accounts_receiv",
+      "total_assets"
+    ],
+    "missing_data_policy": "缺少真实数据时不触发该风险标签，不直接扣分，相关评分项按字段权重50%中性处理。"
+  },
+  "存货压力": {
+    "name": "存货压力",
+    "category": "资产负债标签",
+    "type": "资产负债信号",
+    "effect": "风险提示",
+    "score_impact": -2,
+    "dimension": "业绩验证",
+    "explanation": "存货占资产比例偏高。",
+    "trigger_condition": "由 inventories/total_assets 满足系统阈值后触发。",
+    "position_impact": "降低仓位优先级或要求复核。",
+    "data_required": [
+      "inventories",
+      "total_assets"
+    ],
+    "missing_data_policy": "缺少真实数据时不触发该风险标签，不直接扣分，相关评分项按字段权重50%中性处理。"
+  },
+  "负债承压": {
+    "name": "负债承压",
+    "category": "资产负债标签",
+    "type": "资产负债信号",
+    "effect": "风险提示",
+    "score_impact": -3,
+    "dimension": "可拿住程度",
+    "explanation": "资产负债率偏高。",
+    "trigger_condition": "由 资产负债率% 满足系统阈值后触发。",
+    "position_impact": "降低仓位优先级或要求复核。",
+    "data_required": [
+      "资产负债率%"
+    ],
+    "missing_data_policy": "缺少真实数据时不触发该风险标签，不直接扣分，相关评分项按字段权重50%中性处理。"
+  },
+  "商誉风险": {
+    "name": "商誉风险",
+    "category": "资产负债标签",
+    "type": "资产负债信号",
+    "effect": "风险提示",
+    "score_impact": -3,
+    "dimension": "可拿住程度",
+    "explanation": "商誉占比偏高或存在商誉风险字段。",
+    "trigger_condition": "由 goodwill/total_assets 满足系统阈值后触发。",
+    "position_impact": "降低仓位优先级或要求复核。",
+    "data_required": [
+      "goodwill",
+      "total_assets"
+    ],
+    "missing_data_policy": "缺少真实数据时不触发该风险标签，不直接扣分，相关评分项按字段权重50%中性处理。"
+  },
+  "资产结构健康": {
+    "name": "资产结构健康",
+    "category": "资产负债标签",
+    "type": "资产负债信号",
+    "effect": "加分",
+    "score_impact": 2,
+    "dimension": "可拿住程度",
+    "explanation": "负债率较低或资产结构较稳。",
+    "trigger_condition": "由 资产负债率% 满足系统阈值后触发。",
+    "position_impact": "提升对应仓位优先级。",
+    "data_required": [
+      "资产负债率%"
+    ],
+    "missing_data_policy": "缺少真实数据时不触发该加分标签，相关评分项按字段权重50%中性处理并标记待确认。"
+  },
+  "营运效率改善": {
+    "name": "营运效率改善",
+    "category": "资产负债标签",
+    "type": "资产负债信号",
+    "effect": "加分",
+    "score_impact": 2,
+    "dimension": "业绩验证",
+    "explanation": "应收、存货或现金周转改善。",
+    "trigger_condition": "由 accounts_receiv/inventories/cashflow 满足系统阈值后触发。",
+    "position_impact": "提升对应仓位优先级。",
+    "data_required": [
+      "accounts_receiv",
+      "inventories",
+      "cashflow"
+    ],
+    "missing_data_policy": "缺少真实数据时不触发该加分标签，相关评分项按字段权重50%中性处理并标记待确认。"
+  },
+  "报表疑点": {
+    "name": "报表疑点",
+    "category": "资产负债标签",
+    "type": "资产负债信号",
+    "effect": "风险提示",
+    "score_impact": -4,
+    "dimension": "业绩验证",
+    "explanation": "多个财务质量字段共同异常。",
+    "trigger_condition": "由 cashflow/balancesheet/fina_indicator 满足系统阈值后触发。",
+    "position_impact": "降低仓位优先级或要求复核。",
+    "data_required": [
+      "cashflow",
+      "balancesheet",
+      "fina_indicator"
+    ],
+    "missing_data_policy": "缺少真实数据时不触发该风险标签，不直接扣分，相关评分项按字段权重50%中性处理。"
+  },
+  "筹码集中": {
+    "name": "筹码集中",
+    "category": "筹码标签",
+    "type": "筹码信号",
+    "effect": "加分",
+    "score_impact": 3,
+    "dimension": "筹码位置",
+    "explanation": "股东户数下降或筹码集中代理改善。",
+    "trigger_condition": "由 cyq_chips/stk_holdernumber 满足系统阈值后触发。",
+    "position_impact": "提升对应仓位优先级。",
+    "data_required": [
+      "cyq_chips",
+      "stk_holdernumber"
+    ],
+    "missing_data_policy": "缺少真实数据时不触发该加分标签，相关评分项按字段权重50%中性处理并标记待确认。"
+  },
+  "筹码分散": {
+    "name": "筹码分散",
+    "category": "筹码标签",
+    "type": "筹码信号",
+    "effect": "风险提示",
+    "score_impact": -3,
+    "dimension": "筹码位置",
+    "explanation": "股东户数增加或筹码集中代理转弱。",
+    "trigger_condition": "由 cyq_chips/stk_holdernumber 满足系统阈值后触发。",
+    "position_impact": "降低仓位优先级或要求复核。",
+    "data_required": [
+      "cyq_chips",
+      "stk_holdernumber"
+    ],
+    "missing_data_policy": "缺少真实数据时不触发该风险标签，不直接扣分，相关评分项按字段权重50%中性处理。"
+  },
+  "低位筹码锁定": {
+    "name": "低位筹码锁定",
+    "category": "筹码标签",
+    "type": "筹码信号",
+    "effect": "加分",
+    "score_impact": 3,
+    "dimension": "筹码位置",
+    "explanation": "筹码集中度支持低位锁定。",
+    "trigger_condition": "由 cyq_chips 满足系统阈值后触发。",
+    "position_impact": "提升对应仓位优先级。",
+    "data_required": [
+      "cyq_chips"
+    ],
+    "missing_data_policy": "缺少真实数据时不触发该加分标签，相关评分项按字段权重50%中性处理并标记待确认。"
+  },
+  "高位筹码松动": {
+    "name": "高位筹码松动",
+    "category": "筹码标签",
+    "type": "筹码信号",
+    "effect": "风险提示",
+    "score_impact": -3,
+    "dimension": "筹码位置",
+    "explanation": "高位放量、股东扩散或上影线提示筹码松动。",
+    "trigger_condition": "由 ret20/volume_ratio/holdernumber 满足系统阈值后触发。",
+    "position_impact": "降低仓位优先级或要求复核。",
+    "data_required": [
+      "ret20",
+      "volume_ratio",
+      "holdernumber"
+    ],
+    "missing_data_policy": "缺少真实数据时不触发该风险标签，不直接扣分，相关评分项按字段权重50%中性处理。"
+  },
+  "套牢盘压力": {
+    "name": "套牢盘压力",
+    "category": "筹码标签",
+    "type": "筹码信号",
+    "effect": "风险提示",
+    "score_impact": -2,
+    "dimension": "筹码位置",
+    "explanation": "上方筹码或成本压力较大。",
+    "trigger_condition": "由 cyq_chips 满足系统阈值后触发。",
+    "position_impact": "降低仓位优先级或要求复核。",
+    "data_required": [
+      "cyq_chips"
+    ],
+    "missing_data_policy": "缺少真实数据时不触发该风险标签，不直接扣分，相关评分项按字段权重50%中性处理。"
+  },
+  "获利盘压力": {
+    "name": "获利盘压力",
+    "category": "筹码标签",
+    "type": "筹码信号",
+    "effect": "风险提示",
+    "score_impact": -2,
+    "dimension": "筹码位置",
+    "explanation": "获利盘比例较高或高位放量滞涨。",
+    "trigger_condition": "由 cyq_chips/volume_ratio 满足系统阈值后触发。",
+    "position_impact": "降低仓位优先级或要求复核。",
+    "data_required": [
+      "cyq_chips",
+      "volume_ratio"
+    ],
+    "missing_data_policy": "缺少真实数据时不触发该风险标签，不直接扣分，相关评分项按字段权重50%中性处理。"
+  },
+  "筹码上移": {
+    "name": "筹码上移",
+    "category": "筹码标签",
+    "type": "筹码信号",
+    "effect": "中性",
+    "score_impact": 1,
+    "dimension": "筹码位置",
+    "explanation": "筹码成本随价格上移，需要观察承接。",
+    "trigger_condition": "由 cyq_chips 满足系统阈值后触发。",
+    "position_impact": "提升对应仓位优先级。",
+    "data_required": [
+      "cyq_chips"
+    ],
+    "missing_data_policy": "缺少真实数据时不触发该加分标签，相关评分项按字段权重50%中性处理并标记待确认。"
+  },
+  "质押风险": {
+    "name": "质押风险",
+    "category": "筹码标签",
+    "type": "筹码信号",
+    "effect": "风险提示",
+    "score_impact": -3,
+    "dimension": "筹码位置",
+    "explanation": "大股东质押比例偏高。",
+    "trigger_condition": "由 pledge_stat 满足系统阈值后触发。",
+    "position_impact": "降低仓位优先级或要求复核。",
+    "data_required": [
+      "pledge_stat"
+    ],
+    "missing_data_policy": "缺少真实数据时不触发该风险标签，不直接扣分，相关评分项按字段权重50%中性处理。"
+  },
+  "股东户数下降": {
+    "name": "股东户数下降",
+    "category": "筹码标签",
+    "type": "筹码信号",
+    "effect": "加分",
+    "score_impact": 2,
+    "dimension": "筹码位置",
+    "explanation": "股东户数下降，筹码趋于集中。",
+    "trigger_condition": "由 stk_holdernumber 满足系统阈值后触发。",
+    "position_impact": "提升对应仓位优先级。",
+    "data_required": [
+      "stk_holdernumber"
+    ],
+    "missing_data_policy": "缺少真实数据时不触发该加分标签，相关评分项按字段权重50%中性处理并标记待确认。"
+  },
+  "股东户数上升": {
+    "name": "股东户数上升",
+    "category": "筹码标签",
+    "type": "筹码信号",
+    "effect": "风险提示",
+    "score_impact": -2,
+    "dimension": "筹码位置",
+    "explanation": "股东户数上升，筹码趋于分散。",
+    "trigger_condition": "由 stk_holdernumber 满足系统阈值后触发。",
+    "position_impact": "降低仓位优先级或要求复核。",
+    "data_required": [
+      "stk_holdernumber"
+    ],
+    "missing_data_policy": "缺少真实数据时不触发该风险标签，不直接扣分，相关评分项按字段权重50%中性处理。"
+  },
+  "融资买入增强": {
+    "name": "融资买入增强",
+    "category": "资金行为标签",
+    "type": "资金行为信号",
+    "effect": "加分",
+    "score_impact": 2,
+    "dimension": "筹码位置",
+    "explanation": "融资买入或融资余额增加。",
+    "trigger_condition": "由 margin/margin_detail 满足系统阈值后触发。",
+    "position_impact": "提升对应仓位优先级。",
+    "data_required": [
+      "margin",
+      "margin_detail"
+    ],
+    "missing_data_policy": "缺少真实数据时不触发该加分标签，相关评分项按字段权重50%中性处理并标记待确认。"
+  },
+  "融资拥挤": {
+    "name": "融资拥挤",
+    "category": "资金行为标签",
+    "type": "资金行为信号",
+    "effect": "风险提示",
+    "score_impact": -2,
+    "dimension": "筹码位置",
+    "explanation": "融资扩张过快或转弱，交易拥挤。",
+    "trigger_condition": "由 margin/margin_detail 满足系统阈值后触发。",
+    "position_impact": "降低仓位优先级或要求复核。",
+    "data_required": [
+      "margin",
+      "margin_detail"
+    ],
+    "missing_data_policy": "缺少真实数据时不触发该风险标签，不直接扣分，相关评分项按字段权重50%中性处理。"
+  },
+  "资金净流入": {
+    "name": "资金净流入",
+    "category": "资金行为标签",
+    "type": "资金行为信号",
+    "effect": "加分",
+    "score_impact": 2,
+    "dimension": "筹码位置",
+    "explanation": "主力或资金流字段净流入。",
+    "trigger_condition": "由 moneyflow 满足系统阈值后触发。",
+    "position_impact": "提升对应仓位优先级。",
+    "data_required": [
+      "moneyflow"
+    ],
+    "missing_data_policy": "缺少真实数据时不触发该加分标签，相关评分项按字段权重50%中性处理并标记待确认。"
+  },
+  "资金流出": {
+    "name": "资金流出",
+    "category": "资金行为标签",
+    "type": "资金行为信号",
+    "effect": "风险提示",
+    "score_impact": -2,
+    "dimension": "筹码位置",
+    "explanation": "资金流字段净流出。",
+    "trigger_condition": "由 moneyflow 满足系统阈值后触发。",
+    "position_impact": "降低仓位优先级或要求复核。",
+    "data_required": [
+      "moneyflow"
+    ],
+    "missing_data_policy": "缺少真实数据时不触发该风险标签，不直接扣分，相关评分项按字段权重50%中性处理。"
+  },
+  "游资介入": {
+    "name": "游资介入",
+    "category": "资金行为标签",
+    "type": "资金行为信号",
+    "effect": "中性",
+    "score_impact": 1,
+    "dimension": "筹码位置",
+    "explanation": "龙虎榜或短线资金活跃。",
+    "trigger_condition": "由 top_list 满足系统阈值后触发。",
+    "position_impact": "提升对应仓位优先级。",
+    "data_required": [
+      "top_list"
+    ],
+    "missing_data_policy": "缺少真实数据时不触发该加分标签，相关评分项按字段权重50%中性处理并标记待确认。"
+  },
+  "机构净买": {
+    "name": "机构净买",
+    "category": "资金行为标签",
+    "type": "资金行为信号",
+    "effect": "加分",
+    "score_impact": 3,
+    "dimension": "筹码位置",
+    "explanation": "龙虎榜或机构席位净买入。",
+    "trigger_condition": "由 top_list 满足系统阈值后触发。",
+    "position_impact": "提升对应仓位优先级。",
+    "data_required": [
+      "top_list"
+    ],
+    "missing_data_policy": "缺少真实数据时不触发该加分标签，相关评分项按字段权重50%中性处理并标记待确认。"
+  },
+  "机构净卖": {
+    "name": "机构净卖",
+    "category": "资金行为标签",
+    "type": "资金行为信号",
+    "effect": "风险提示",
+    "score_impact": -3,
+    "dimension": "筹码位置",
+    "explanation": "龙虎榜或机构席位净卖出。",
+    "trigger_condition": "由 top_list 满足系统阈值后触发。",
+    "position_impact": "降低仓位优先级或要求复核。",
+    "data_required": [
+      "top_list"
+    ],
+    "missing_data_policy": "缺少真实数据时不触发该风险标签，不直接扣分，相关评分项按字段权重50%中性处理。"
+  },
+  "榜单异动": {
+    "name": "榜单异动",
+    "category": "资金行为标签",
+    "type": "资金行为信号",
+    "effect": "中性",
+    "score_impact": 1,
+    "dimension": "筹码位置",
+    "explanation": "近期龙虎榜上榜，需要复核席位质量。",
+    "trigger_condition": "由 top_list 满足系统阈值后触发。",
+    "position_impact": "提升对应仓位优先级。",
+    "data_required": [
+      "top_list"
+    ],
+    "missing_data_policy": "缺少真实数据时不触发该加分标签，相关评分项按字段权重50%中性处理并标记待确认。"
+  },
+  "盈利预测上修": {
+    "name": "盈利预测上修",
+    "category": "机构预期标签",
+    "type": "机构预期信号",
+    "effect": "加分",
+    "score_impact": 2,
+    "dimension": "可拿住程度",
+    "explanation": "盈利预测或机构预期改善。",
+    "trigger_condition": "由 report_rc 满足系统阈值后触发。",
+    "position_impact": "提升对应仓位优先级。",
+    "data_required": [
+      "report_rc"
+    ],
+    "missing_data_policy": "缺少真实数据时不触发该加分标签，相关评分项按字段权重50%中性处理并标记待确认。"
+  },
+  "盈利预测下修": {
+    "name": "盈利预测下修",
+    "category": "机构预期标签",
+    "type": "机构预期信号",
+    "effect": "风险提示",
+    "score_impact": -2,
+    "dimension": "可拿住程度",
+    "explanation": "盈利预测下修或预期走弱。",
+    "trigger_condition": "由 report_rc 满足系统阈值后触发。",
+    "position_impact": "降低仓位优先级或要求复核。",
+    "data_required": [
+      "report_rc"
+    ],
+    "missing_data_policy": "缺少真实数据时不触发该风险标签，不直接扣分，相关评分项按字段权重50%中性处理。"
+  },
+  "机构预期改善": {
+    "name": "机构预期改善",
+    "category": "机构预期标签",
+    "type": "机构预期信号",
+    "effect": "加分",
+    "score_impact": 2,
+    "dimension": "可拿住程度",
+    "explanation": "机构预测、评级或关注度改善。",
+    "trigger_condition": "由 report_rc/broker_recommend 满足系统阈值后触发。",
+    "position_impact": "提升对应仓位优先级。",
+    "data_required": [
+      "report_rc",
+      "broker_recommend"
+    ],
+    "missing_data_policy": "缺少真实数据时不触发该加分标签，相关评分项按字段权重50%中性处理并标记待确认。"
+  },
+  "机构预期分歧": {
+    "name": "机构预期分歧",
+    "category": "机构预期标签",
+    "type": "机构预期信号",
+    "effect": "风险提示",
+    "score_impact": -2,
+    "dimension": "可拿住程度",
+    "explanation": "机构预期分歧或下修。",
+    "trigger_condition": "由 report_rc/broker_recommend 满足系统阈值后触发。",
+    "position_impact": "降低仓位优先级或要求复核。",
+    "data_required": [
+      "report_rc",
+      "broker_recommend"
+    ],
+    "missing_data_policy": "缺少真实数据时不触发该风险标签，不直接扣分，相关评分项按字段权重50%中性处理。"
+  },
+  "券商金股": {
+    "name": "券商金股",
+    "category": "机构预期标签",
+    "type": "机构预期信号",
+    "effect": "加分",
+    "score_impact": 2,
+    "dimension": "公司唯一性",
+    "explanation": "券商推荐或金股池覆盖。",
+    "trigger_condition": "由 broker_recommend 满足系统阈值后触发。",
+    "position_impact": "提升对应仓位优先级。",
+    "data_required": [
+      "broker_recommend"
+    ],
+    "missing_data_policy": "缺少真实数据时不触发该加分标签，相关评分项按字段权重50%中性处理并标记待确认。"
+  },
+  "一致预期偏满": {
+    "name": "一致预期偏满",
+    "category": "机构预期标签",
+    "type": "机构预期信号",
+    "effect": "风险提示",
+    "score_impact": -2,
+    "dimension": "可拿住程度",
+    "explanation": "估值或预期兑现压力偏高。",
+    "trigger_condition": "由 report_rc/valuation 满足系统阈值后触发。",
+    "position_impact": "降低仓位优先级或要求复核。",
+    "data_required": [
+      "report_rc",
+      "valuation"
+    ],
+    "missing_data_policy": "缺少真实数据时不触发该风险标签，不直接扣分，相关评分项按字段权重50%中性处理。"
+  },
+  "盈利兑现压力": {
+    "name": "盈利兑现压力",
+    "category": "机构预期标签",
+    "type": "机构预期信号",
+    "effect": "风险提示",
+    "score_impact": -2,
+    "dimension": "可拿住程度",
+    "explanation": "预期较满但业绩兑现需验证。",
+    "trigger_condition": "由 report_rc/fina_indicator 满足系统阈值后触发。",
+    "position_impact": "降低仓位优先级或要求复核。",
+    "data_required": [
+      "report_rc",
+      "fina_indicator"
+    ],
+    "missing_data_policy": "缺少真实数据时不触发该风险标签，不直接扣分，相关评分项按字段权重50%中性处理。"
+  },
+  "分散": {
+    "name": "分散",
+    "category": "待定义",
+    "type": "数据缺失 / 待确认",
+    "effect": "隐藏",
+    "score_impact": 0,
+    "dimension": "待确认",
+    "explanation": "历史页面曾出现的裸标签，来源不明确时不展示。",
+    "trigger_condition": "未知来源不得触发展示。",
+    "position_impact": "无。",
+    "data_required": [],
+    "missing_data_policy": "无法判断来源时写入 unknown_tag，不在页面展示。"
   }
 }

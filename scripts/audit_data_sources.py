@@ -17,6 +17,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA_DIR = os.path.join(ROOT, "data")
 TXT_OUT = os.path.join(DATA_DIR, "data_source_audit.txt")
 JSON_OUT = os.path.join(DATA_DIR, "data_source_audit.json")
+TUSHARE_CAPABILITY_JSON = os.path.join(DATA_DIR, "tushare_capability.json")
+MANUAL_ALPHA_TAGS = os.path.join(DATA_DIR, "manual_alpha_tags.csv")
 
 FIELD_GROUPS = {
     "基础信息": {
@@ -120,6 +122,52 @@ TUSHARE_FIELDS = {
     "capacity_release", "price_increase", "inquiry_letter",
 }
 
+FIELD_GROUPS.setdefault("Tushare 8000补齐", {}).update({
+    "ts_code": ["ts_code"],
+    "list_date": ["list_date"],
+    "market_name": ["market_name", "exchange"],
+    "gross_margin": ["毛利率%"],
+    "net_margin": ["净利率%"],
+    "operating_cashflow_to_profit": ["经营现金流/净利润"],
+    "debt_to_asset": ["资产负债率%"],
+    "total_assets": ["total_assets"],
+    "total_liab": ["total_liab"],
+    "accounts_receivable_growth": ["accounts_receiv"],
+    "inventory_growth": ["inventories"],
+    "goodwill_risk": ["goodwill"],
+    "free_cashflow": ["free_cashflow"],
+    "n_cashflow_act": ["n_cashflow_act"],
+    "chip_concentration": ["chip_concentration"],
+    "profit_pressure": ["profit_pressure"],
+    "moneyflow_signal": ["moneyflow_signal"],
+    "margin_change": ["margin_change"],
+    "institution_buy_sell": ["institution_buy_sell", "近5日机构净买入万"],
+    "manual_alpha": ["产业空间标签", "唯一性标签", "订单验证", "产能释放", "核心客户"],
+})
+
+DIMENSIONS = {
+    "产业空间评分": ["industry", "sector", "main_theme", "policy_event", "manual_alpha"],
+    "公司唯一性评分": ["roe", "gross_margin", "institution_buy_sell", "manual_alpha"],
+    "业绩验证评分": ["revenue_growth", "deducted_profit_growth", "operating_cashflow_to_profit", "gross_margin", "net_margin"],
+    "筹码位置评分": ["shareholder_count_change", "chip_concentration", "profit_pressure", "pledge_ratio", "moneyflow_signal", "margin_change", "institution_buy_sell"],
+    "可拿住程度评分": ["ma20", "ma60", "macd", "rsi", "rps", "operating_cashflow_to_profit"],
+}
+
+TAG_FIELD_DEPENDENCIES.update({
+    "筹码分散": ["chip_concentration", "shareholder_count_change"],
+    "质押风险": ["pledge_ratio"],
+    "股东户数上升": ["shareholder_count_change"],
+    "资金流出": ["moneyflow_signal"],
+    "机构净卖": ["institution_buy_sell"],
+    "盈利预测下修": ["earnings_forecast"],
+})
+
+TUSHARE_FIELDS.update({
+    "ts_code", "market_name", "gross_margin", "net_margin", "total_assets", "total_liab",
+    "free_cashflow", "n_cashflow_act", "chip_concentration", "profit_pressure",
+    "moneyflow_signal", "margin_change", "institution_buy_sell",
+})
+
 MISSING_TEXT = {"", "-", "—", "nan", "none", "null", "无数据", "待确认", "行业待补充", "待补充行业"}
 
 
@@ -149,6 +197,29 @@ def _read_review_panel():
             return json.load(f)
     except Exception:
         return {}
+
+
+def _read_json(path):
+    if not os.path.exists(path):
+        return {}
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def _manual_alpha_count():
+    rows = _read_csv(MANUAL_ALPHA_TAGS)
+    return len([r for r in rows if str(r.get("symbol", "")).strip()])
+
+
+def _field_nonempty(rows, fields):
+    out = []
+    for field in fields:
+        if rows and any(str(row.get(field, "")).strip() not in ("", "-", "nan", "None", "无数据", "行业待补充") for row in rows):
+            out.append(field)
+    return out
 
 
 def _has_value(row, columns):
@@ -237,6 +308,67 @@ def audit():
         "巨潮资讯/交易所公告：补齐减持、问询、订单、产能、政策催化。",
         "东方财富/龙虎榜/股东户数：补齐筹码与事件风险。",
     ]
+    capability = _read_json(TUSHARE_CAPABILITY_JSON)
+    cap_results = capability.get("results", [])
+    cap_available = [r.get("api") for r in cap_results if r.get("status") == "可用"]
+    cap_unavailable = [r.get("api") for r in cap_results if r.get("status") != "可用"]
+    candidate_tushare_fields = sorted({
+        item.strip()
+        for row in candidate_rows
+        for item in str(row.get("tushare_fields", "")).replace("；", "、").split("、")
+        if item.strip()
+    })
+    tushare_candidate_fields = _field_nonempty(candidate_rows, [
+        "ts_code", "list_date", "market_name", "exchange", "毛利率%", "净利率%",
+        "经营现金流/净利润", "资产负债率%", "total_assets", "total_liab",
+        "accounts_receiv", "inventories", "goodwill", "n_cashflow_act",
+        "free_cashflow", "chip_concentration", "chip_pressure", "profit_pressure",
+        "moneyflow_signal", "margin_change", "institution_buy_sell", "pledge_ratio",
+    ])
+    akshare_fields = []
+    if candidate_rows and any("akshare" in str(row.get("industry_source", "")).lower() for row in candidate_rows):
+        akshare_fields.append("industry/行业")
+    cache_dir = os.path.join(DATA_DIR, "cache", "tushare")
+    cache_files = []
+    if os.path.isdir(cache_dir):
+        try:
+            cache_files = [name for name in os.listdir(cache_dir) if name.endswith(".json")]
+        except Exception:
+            cache_files = []
+    manual_count = _manual_alpha_count()
+    risk_labels_seen = sorted({
+        tag.strip()
+        for row in candidate_rows
+        for tag in str(row.get("风险标签", "")).replace("；", "+").replace("|", "+").split("+")
+        if tag.strip()
+    })
+    restored_risk_tags = [tag for tag in risk_labels_seen if tag in {
+        "现金流背离", "毛利率承压", "应收压力", "存货压力", "商誉风险",
+        "筹码分散", "质押风险", "股东户数上升", "资金流出", "机构净卖",
+        "盈利预测下修", "机构预期分歧", "负债承压", "获利盘压力",
+    }]
+    still_paused_risk_tags = [
+        "减持风险（未接公告减持事实，不自动触发）",
+        "套牢盘压力（需更稳定cyq成本分布代理）",
+        "盈利兑现压力（一致预期拥挤度仍需人工/代理确认）",
+    ]
+    data_confidence_method = "data_confidence = 字段覆盖率 * 70% + 五维数据完整率均值 * 30%；缺字段按权重50%中性分，不直接触发风险标签。"
+    tushare_8000_section = {
+        "token_configured": bool(capability.get("token_configured") or tushare_token_present),
+        "available_interfaces": cap_available,
+        "unavailable_interfaces": cap_unavailable,
+        "fields_filled_from_tushare_runtime": sorted(set(candidate_tushare_fields + tushare_candidate_fields)),
+        "fields_from_akshare": akshare_fields,
+        "cache_file_count": len(cache_files),
+        "manual_alpha_rows": manual_count,
+        "still_missing_fields": missing,
+        "fields_need_10000_plus": (capability.get("field_limit_notes") or {}).get("需要10000积分以上或更高权限实测确认", []),
+        "fields_not_directly_solved_by_tushare": (capability.get("field_limit_notes") or {}).get("不能直接依赖Tushare", []),
+        "risk_tags_restored": restored_risk_tags,
+        "risk_tags_still_paused": still_paused_risk_tags,
+        "dimension_coverage": dimension_coverage,
+        "data_confidence_method": data_confidence_method,
+    }
 
     result = {
         "generated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
@@ -254,6 +386,7 @@ def audit():
         "mapping_issues": mapping_issues,
         "cache_issues": cache_issues,
         "priority_sources": priority_sources,
+        "tushare_8000_capability": tushare_8000_section,
         "conclusion": "缺数据不等于差；缺失字段应进入待确认和保守中性分，不应直接触发风险标签。",
     }
 
@@ -291,6 +424,33 @@ def audit():
             f.write("Tushare未配置，以下字段无法自动补齐：行业、财务指标、资产负债表、现金流量表、股东人数、质押、部分公告事件。\n")
         f.write("Tushare相关缺失字段：\n")
         f.write(("、".join(tushare_blocked) if tushare_blocked else "无") + "\n")
+        f.write("\n【Tushare 8000积分实测结果】\n")
+        f.write(f"token 是否配置：{'是' if tushare_8000_section['token_configured'] else '否'}\n")
+        f.write("可用接口：\n")
+        f.write(("、".join(cap_available) if cap_available else "无") + "\n")
+        f.write("不可用接口：\n")
+        f.write(("、".join(cap_unavailable) if cap_unavailable else "无") + "\n")
+        f.write("已经补齐字段 / 来自Tushare：\n")
+        f.write(("、".join(tushare_8000_section["fields_filled_from_tushare_runtime"]) if tushare_8000_section["fields_filled_from_tushare_runtime"] else "无") + "\n")
+        f.write("来自akshare字段：\n")
+        f.write(("、".join(akshare_fields) if akshare_fields else "无") + "\n")
+        f.write(f"来自本地缓存：data/cache/tushare/*.json 共 {len(cache_files)} 个\n")
+        f.write(f"来自人工标签：data/manual_alpha_tags.csv 有效行 {manual_count} 行\n")
+        f.write("仍缺失字段：\n")
+        f.write(("、".join(missing) if missing else "无") + "\n")
+        f.write("可能需要10000积分以上或更高权限：\n")
+        f.write(("、".join(tushare_8000_section["fields_need_10000_plus"]) if tushare_8000_section["fields_need_10000_plus"] else "无") + "\n")
+        f.write("不能靠Tushare直接解决：\n")
+        f.write(("、".join(tushare_8000_section["fields_not_directly_solved_by_tushare"]) if tushare_8000_section["fields_not_directly_solved_by_tushare"] else "无") + "\n")
+        f.write("已恢复自动触发的风险标签：\n")
+        f.write(("、".join(restored_risk_tags) if restored_risk_tags else "无") + "\n")
+        f.write("仍暂停自动触发的风险标签：\n")
+        f.write(("、".join(still_paused_risk_tags) if still_paused_risk_tags else "无") + "\n")
+        f.write("当前每个评分维度的数据完整率：\n")
+        for dim, pct in dimension_coverage.items():
+            f.write(f"- {dim}: {pct}%\n")
+        f.write("data_confidence计算方法：\n")
+        f.write(data_confidence_method + "\n")
         f.write("\n字段映射问题：\n")
         f.write(("\n".join(mapping_issues) if mapping_issues else "未发现明显字段映射错误。") + "\n")
         f.write("\n本地缓存/产物问题：\n")

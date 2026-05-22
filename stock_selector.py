@@ -38,13 +38,14 @@ INDUSTRY_MAP_FILE = os.path.join(SCRIPT_DIR, "industry_map.json")
 STOCK_INDUSTRY_MAP_FILE = os.path.join(DATA_DIR, "stock_industry_map.csv")
 REVIEW_PANEL_FILE = os.path.join(DATA_DIR, "review_panel.json")
 TAG_DEFINITION_FILE = os.path.join(DATA_DIR, "tag_definitions.json")
+MANUAL_ALPHA_TAGS_FILE = os.path.join(DATA_DIR, "manual_alpha_tags.csv")
 
 MIN_MCAP = 10          # 最小总市值（亿）
-MAX_WORKERS = 12
-PRE_N = 9999           # 初筛数量（全量进入趋势计算）
-CHIP_N = 1200          # 进入筹码计算的数量
+MAX_WORKERS = int(os.getenv("STOCK_SELECTOR_MAX_WORKERS", "12"))
+PRE_N = int(os.getenv("STOCK_SELECTOR_PRE_N", "9999"))           # 初筛数量（默认全量进入趋势计算）
+CHIP_N = int(os.getenv("STOCK_SELECTOR_CHIP_N", "1200"))          # 进入筹码计算的数量
 BARS_N = 90            # K线根数
-TOP_PER_SECTION = 5    # 每个仓位显示数量
+TOP_PER_SECTION = int(os.getenv("STOCK_SELECTOR_TOP_PER_SECTION", "5"))    # 每个仓位显示数量
 
 # 外部数据源
 TDX_SERVER, TDX_PORT = "110.41.147.114", 7709
@@ -108,6 +109,40 @@ SCORING_DIMENSIONS = {
 
 AUTO_SCORE_FIELD_NAMES = {"行业", "收盘价", "营收增速", "扣非净利润增速", "ROE", "大股东质押风险", "股东人数变化", "筹码集中度"}
 
+ADDITIONAL_DATA_AUDIT_FIELDS = [
+    {"name": "上市日期", "cols": ["list_date"], "dimension": "产业空间", "source": "Tushare stock_basic", "external": ""},
+    {"name": "市场板块", "cols": ["market_name", "sector", "exchange"], "dimension": "产业空间", "source": "Tushare stock_basic", "external": ""},
+    {"name": "毛利率", "cols": ["毛利率%"], "dimension": "业绩验证", "source": "Tushare fina_indicator_vip/fina_indicator", "external": ""},
+    {"name": "净利率", "cols": ["净利率%"], "dimension": "业绩验证", "source": "Tushare fina_indicator_vip/fina_indicator", "external": ""},
+    {"name": "经营现金流/净利润", "cols": ["经营现金流/净利润"], "dimension": "业绩验证", "source": "Tushare fina_indicator/cashflow", "external": ""},
+    {"name": "总资产", "cols": ["total_assets"], "dimension": "公司质量", "source": "Tushare balancesheet_vip/balancesheet", "external": ""},
+    {"name": "总负债", "cols": ["total_liab"], "dimension": "公司质量", "source": "Tushare balancesheet_vip/balancesheet", "external": ""},
+    {"name": "应收账款", "cols": ["accounts_receiv"], "dimension": "公司质量", "source": "Tushare balancesheet_vip/balancesheet", "external": ""},
+    {"name": "存货", "cols": ["inventories"], "dimension": "公司质量", "source": "Tushare balancesheet_vip/balancesheet", "external": ""},
+    {"name": "商誉", "cols": ["goodwill"], "dimension": "公司质量", "source": "Tushare balancesheet_vip/balancesheet", "external": ""},
+    {"name": "经营现金流净额", "cols": ["n_cashflow_act"], "dimension": "公司质量", "source": "Tushare cashflow_vip/cashflow", "external": ""},
+    {"name": "自由现金流", "cols": ["free_cashflow"], "dimension": "公司质量", "source": "Tushare cashflow_vip/cashflow", "external": ""},
+    {"name": "筹码集中代理", "cols": ["chip_concentration"], "dimension": "筹码位置", "source": "Tushare cyq_chips", "external": ""},
+    {"name": "获利盘压力", "cols": ["profit_pressure"], "dimension": "筹码位置", "source": "Tushare cyq_chips", "external": ""},
+    {"name": "资金流", "cols": ["moneyflow_signal"], "dimension": "筹码位置", "source": "Tushare moneyflow", "external": ""},
+    {"name": "融资变化", "cols": ["margin_change"], "dimension": "筹码位置", "source": "Tushare margin_detail", "external": ""},
+    {"name": "机构买卖", "cols": ["institution_buy_sell", "近5日机构净买入万"], "dimension": "筹码位置", "source": "Tushare top_list/东财龙虎榜", "external": ""},
+    {"name": "人工产业空间", "cols": ["产业空间标签"], "dimension": "产业空间", "source": "data/manual_alpha_tags.csv", "external": "人工维护"},
+    {"name": "人工唯一性", "cols": ["唯一性标签", "卖水人标签", "铲子股标签", "关键材料标签", "关键设备标签", "资源矿权标签", "核心工艺标签"], "dimension": "公司唯一性", "source": "data/manual_alpha_tags.csv", "external": "人工维护"},
+    {"name": "人工订单验证", "cols": ["订单验证", "产能释放", "核心客户"], "dimension": "可拿住程度", "source": "data/manual_alpha_tags.csv", "external": "人工维护"},
+]
+
+_existing_audit_names = {item["name"] for item in DATA_AUDIT_FIELDS}
+DATA_AUDIT_FIELDS.extend([item for item in ADDITIONAL_DATA_AUDIT_FIELDS if item["name"] not in _existing_audit_names])
+
+SCORING_DIMENSIONS = {
+    "产业空间": ["行业", "市场板块", "营收增速", "人工产业空间"],
+    "公司唯一性": ["人工唯一性", "毛利率", "机构买卖"],
+    "业绩验证": ["营收增速", "扣非净利润增速", "ROE", "毛利率", "净利率", "经营现金流/净利润"],
+    "筹码位置": ["筹码集中代理", "股东人数变化", "大股东质押风险", "资金流", "机构买卖"],
+    "可拿住程度": ["趋势技术", "业绩验证", "经营现金流/净利润", "人工订单验证"],
+}
+
 
 def _is_missing_value(value):
     if value is None:
@@ -160,21 +195,26 @@ def load_tag_definitions():
 TAG_EXPLANATIONS = load_tag_definitions()
 
 TAG_TYPE_STYLES = {
-    "技术信号": ("#E8F3FF", "#2563EB"),
-    "成长信号": ("#EAFBF1", "#16A34A"),
-    "质量信号": ("#E6FFFB", "#0891B2"),
-    "估值信号": ("#F3E8FF", "#7C3AED"),
-    "价值信号": ("#F3E8FF", "#7C3AED"),
-    "催化信号": ("#FFF4E6", "#EA580C"),
-    "风险信号": ("#FFECEC", "#DC2626"),
-    "数据审计": ("#F1F5F9", "#475569"),
+    "技术信号": ("#E8F3FF", "#2563EB", "#BFDBFE"),
+    "成长信号": ("#EAFBF1", "#16A34A", "#BBF7D0"),
+    "质量信号": ("#E6FFFB", "#0891B2", "#A5F3FC"),
+    "估值信号": ("#F3E8FF", "#7C3AED", "#DDD6FE"),
+    "价值信号": ("#F3E8FF", "#7C3AED", "#DDD6FE"),
+    "资产负债信号": ("#FEF9C3", "#A16207", "#FDE68A"),
+    "筹码信号": ("#FFE4E6", "#BE123C", "#FDA4AF"),
+    "资金行为信号": ("#ECFDF5", "#047857", "#A7F3D0"),
+    "机构预期信号": ("#F5F3FF", "#6D28D9", "#C4B5FD"),
+    "催化信号": ("#FFF4E6", "#EA580C", "#FED7AA"),
+    "风险信号": ("#FFECEC", "#DC2626", "#FCA5A5"),
+    "数据缺失 / 待确认": ("#F8FAFC", "#64748B", "#CBD5E1"),
+    "数据审计": ("#F1F5F9", "#475569", "#CBD5E1"),
 }
 
 
 def _tag_type_style(label):
     info = TAG_EXPLANATIONS.get(str(label or "").strip(), {})
-    bg, fg = TAG_TYPE_STYLES.get(info.get("type", ""), ("#EEF2F7", "#334155"))
-    return f"background:{bg};color:{fg};border:1px solid {fg}33;"
+    bg, fg, border = TAG_TYPE_STYLES.get(info.get("type", ""), ("#EEF2F7", "#334155", "#CBD5E1"))
+    return f"background:{bg};color:{fg};border:1px solid {border};"
 
 # ======================== 股票代码（tdxpy TCP） ========================
 SZ_PREFIX = ("000","001","002","003","300","301")
@@ -674,92 +714,214 @@ def _score_numeric(value, rules, neutral=10):
     return neutral
 
 
-def _s_industry(row):
-    s = 8.0
-    nm = str(row.get("名称",""))
-    ind = str(row.get("industry", row.get("行业", "")))
-    if any(kw in nm or kw in ind for kw in PRIORITY_KW): s+=6
-    rv = None if _is_missing_value(row.get("营收同比%")) else _f(row.get("营收同比%"))
-    if rv is not None:
-        if rv>=30: s+=5
-        elif rv>=20: s+=4
-        elif rv>=10: s+=2
-        elif rv<0: s-=2
-    mc = None if _is_missing_value(row.get("总市值亿")) else _f(row.get("总市值亿"))
-    if mc is not None:
-        if 50<=mc<=500: s+=5
-        elif 20<=mc<50: s+=3
-        elif 500<mc<=2000: s+=2
-    return _clamp(s,0,20)
+def _row_text(row, *cols):
+    for col in cols:
+        val = str(row.get(col, "") or "").strip()
+        if val and val.lower() not in MISSING_TEXT:
+            return val
+    return ""
 
-def _s_unique(row):
-    roe_score = _score_numeric(row.get("ROE%"), [
-        (lambda v: v >= 25, 18),
-        (lambda v: v >= 20, 16),
-        (lambda v: v >= 15, 14),
-        (lambda v: v >= 10, 12),
-        (lambda v: v >= 5, 8),
-        (lambda v: v < 5, 5),
-    ], neutral=10)
-    return _clamp(roe_score,0,20)
 
-def _s_performance(row):
-    kxf_score = _score_numeric(row.get("扣非净利润增速%"), [
-        (lambda v: v >= 50, 10),
-        (lambda v: v >= 30, 9),
-        (lambda v: v >= 20, 8),
-        (lambda v: v >= 10, 6),
-        (lambda v: v >= 0, 4),
-        (lambda v: v < -10, 2),
-    ], neutral=5)
-    rv_score = _score_numeric(row.get("营收同比%"), [
-        (lambda v: v >= 30, 10),
-        (lambda v: v >= 20, 8),
-        (lambda v: v >= 15, 7),
-        (lambda v: v >= 10, 6),
-        (lambda v: v >= 0, 4),
-        (lambda v: v < 0, 2),
-    ], neutral=5)
-    return _clamp(kxf_score + rv_score,0,20)
+def _row_num(row, *cols):
+    for col in cols:
+        if col in row and not _is_missing_value(row.get(col)):
+            return _f(row.get(col), None)
+    return None
 
-def _s_chip(row):
-    if not bool(row.get("_chip_valid", False)) and _is_missing_value(row.get("20日主力净流入万")):
-        return 10
-    s = 8.0
-    ratio = _f(row.get("_ratio"), 0)
-    net5  = _f(row.get("_net5"), 0)
-    net20 = _f(row.get("_net20"), 0)
-    if ratio>0.02: s+=8
-    elif ratio>0.01: s+=6
-    elif ratio>0.005: s+=4
-    elif ratio>0: s+=2
-    elif ratio < -0.01: s-=3
-    if net5>0 and net20>0: s+=3
-    ma20_pct = None if _is_missing_value(row.get("距MA20%")) else _f(row.get("距MA20%"))
-    if ma20_pct is not None:
-        if -5<=ma20_pct<=5: s+=4
-        elif -10<=ma20_pct<-5: s+=3
-        elif 5<ma20_pct<=15: s+=2
-    return _clamp(s,0,20)
 
-def _s_holdability(row):
-    if not bool(row.get("_trend_valid", False)) and _is_missing_value(row.get("RSI14")):
-        return 10
-    s = 8.0
-    rsi = _f(row.get("_rsi14", row.get("RSI14")), 50)
-    if 50<=rsi<=65: s+=6
-    elif 45<=rsi<50 or 65<rsi<=75: s+=4
-    elif rsi > 85: s-=3
-    if row.get("_ma_all_bull",False): s+=8
-    elif row.get("_ma20_up",False): s+=4
-    return _clamp(s,0,20)
+def _score_bucket(value, weight, rules, neutral_reason, item_name):
+    neutral = weight * 0.5
+    if value is None:
+        return neutral, "neutral", f"{item_name}数据缺失，按中性分处理，不触发风险标签"
+    for predicate, score_ratio, reason in rules:
+        try:
+            if predicate(value):
+                score = _clamp(weight * score_ratio, 0, weight)
+                kind = "bonus" if score > neutral else ("penalty" if score < neutral else "neutral")
+                return score, kind, reason
+        except Exception:
+            continue
+    return neutral, "neutral", neutral_reason
+
+
+def _add_score_item(dim, name, weight, score, kind, reason):
+    score = round(float(score), 2)
+    item = {"name": name, "score": round(score - weight * 0.5, 2), "raw_score": score, "reason": reason}
+    if kind == "bonus":
+        dim["bonus_items"].append(item)
+    elif kind == "penalty":
+        dim["penalty_items"].append(item)
+    else:
+        dim["neutral_items"].append(item)
+    dim["score"] += score
+
+
+def _manual_positive(row, *cols):
+    return any(_row_text(row, col) for col in cols)
+
+
+def _dimension_status(name, score):
+    if name == "产业空间":
+        return "主线较强" if score >= 15 else ("主线待确认" if score >= 10 else "主线偏弱")
+    if name == "公司唯一性":
+        return "壁垒较强" if score >= 15 else ("壁垒待确认" if score >= 10 else "壁垒偏弱")
+    if name == "业绩验证":
+        return "财务验证强" if score >= 15 else ("财务待确认" if score >= 10 else "业绩承压")
+    if name == "筹码位置":
+        return "筹码较优" if score >= 15 else ("筹码待确认" if score >= 10 else "筹码承压")
+    return "可拿住增强" if score >= 15 else ("持有待确认" if score >= 10 else "可拿住不足")
+
+
+def _new_dimension(name):
+    return {
+        "score": 0.0,
+        "max_score": 20,
+        "net_bonus": 0.0,
+        "status": "",
+        "bonus_items": [],
+        "penalty_items": [],
+        "neutral_items": [],
+    }
+
 
 def score_five_dim(row):
-    s1 = _s_industry(row); s2 = _s_unique(row); s3 = _s_performance(row)
-    s4 = _s_chip(row); s5 = _s_holdability(row)
+    breakdown = {name: _new_dimension(name) for name in ["产业空间", "公司唯一性", "业绩验证", "筹码位置", "可拿住程度"]}
+    name = str(row.get("名称", ""))
+    industry = _row_text(row, "industry", "行业")
+    topic_text = _row_text(row, "题材标签", "sector", "market_name")
+    strategy_text = _row_text(row, "策略信号", "策略标签")
+
+    # 产业空间 20
+    dim = breakdown["产业空间"]
+    industry_present = bool(industry and _valid_industry(industry, name))
+    priority_hit = industry_present and any(kw in (name + industry + topic_text) for kw in PRIORITY_KW)
+    rev = _row_num(row, "营收同比%", "revenue_growth")
+    score = 6 if priority_hit or (rev is not None and rev >= 20) else (4 if industry_present else 3)
+    _add_score_item(dim, "行业景气", 6, score, "bonus" if score > 3 else "neutral", "行业或营收数据支持景气度" if score > 3 else "行业景气数据待确认")
+    topic_present = bool(topic_text)
+    topic_hot = any(kw in topic_text for kw in PRIORITY_KW)
+    _add_score_item(dim, "概念/题材热度", 3, 3 if topic_hot else (1.8 if topic_present else 1.5), "bonus" if topic_hot else "neutral", "题材命中当前优先方向" if topic_hot else "题材热度待确认")
+    mainline = any(tag in strategy_text for tag in ("海龟突破", "RPS强势", "放量突破", "政策催化", "订单催化", "涨价催化"))
+    _add_score_item(dim, "主流题材匹配", 2, 2 if mainline else 1, "bonus" if mainline else "neutral", "策略或题材形成主线共振" if mainline else "主线匹配待确认")
+    for item_name, tag in [("政策催化", "政策催化"), ("订单催化", "订单催化"), ("涨价催化", "涨价催化")]:
+        hit = tag in strategy_text or tag in topic_text
+        weight = 2 if item_name != "涨价催化" else 1
+        _add_score_item(dim, item_name, weight, weight if hit else weight * 0.5, "bonus" if hit else "neutral", f"{item_name}已触发" if hit else f"{item_name}数据缺失，待确认")
+    manual_space = _manual_positive(row, "产业空间标签")
+    _add_score_item(dim, "人工产业空间确认", 4, 4 if manual_space else 2, "bonus" if manual_space else "neutral", "人工确认产业空间" if manual_space else "人工产业空间标签缺失，按中性分处理")
+
+    # 公司唯一性 20
+    dim = breakdown["公司唯一性"]
+    manual_unique = _manual_positive(row, "唯一性标签", "卖水人标签", "铲子股标签", "关键材料标签", "关键设备标签", "资源矿权标签", "核心工艺标签")
+    _add_score_item(dim, "卖水人/铲子股", 3, 3 if _manual_positive(row, "卖水人标签", "铲子股标签") else 1.5, "bonus" if _manual_positive(row, "卖水人标签", "铲子股标签") else "neutral", "人工标记卖水人/铲子股" if _manual_positive(row, "卖水人标签", "铲子股标签") else "卖水人/铲子股待人工确认")
+    _add_score_item(dim, "关键材料", 2, 2 if _manual_positive(row, "关键材料标签") else 1, "bonus" if _manual_positive(row, "关键材料标签") else "neutral", "人工标记关键材料" if _manual_positive(row, "关键材料标签") else "关键材料待确认")
+    _add_score_item(dim, "关键设备", 2, 2 if _manual_positive(row, "关键设备标签") else 1, "bonus" if _manual_positive(row, "关键设备标签") else "neutral", "人工标记关键设备" if _manual_positive(row, "关键设备标签") else "关键设备待确认")
+    _add_score_item(dim, "资源矿权", 1, 1 if _manual_positive(row, "资源矿权标签") else 0.5, "bonus" if _manual_positive(row, "资源矿权标签") else "neutral", "人工标记资源矿权" if _manual_positive(row, "资源矿权标签") else "资源矿权待确认")
+    gross = _row_num(row, "毛利率%", "gross_margin")
+    gross_score, kind, reason = _score_bucket(gross, 3, [(lambda v: v >= 35, 1, "毛利率较高，具备壁垒代理"), (lambda v: v >= 20, 0.75, "毛利率尚可"), (lambda v: v < 10, 0.25, "毛利率偏低，壁垒代理不足")], "毛利率数据待确认", "高毛利壁垒")
+    _add_score_item(dim, "高毛利壁垒", 3, gross_score, kind, reason)
+    _add_score_item(dim, "研发投入", 2, 1, "neutral", "研发投入字段暂缺，按中性分处理")
+    customer_barrier = _manual_positive(row, "客户认证壁垒", "核心客户")
+    _add_score_item(dim, "客户认证壁垒", 2, 2 if customer_barrier else 1, "bonus" if customer_barrier else "neutral", "人工确认客户认证壁垒" if customer_barrier else "客户认证壁垒待确认")
+    inst = _row_num(row, "institution_buy_sell", "近5日机构净买入万")
+    inst_score, kind, reason = _score_bucket(inst, 4, [(lambda v: v > 0, 1, "机构资金净买入或覆盖增强"), (lambda v: v < 0, 0.35, "机构资金净卖出或覆盖偏弱")], "机构覆盖/调研数据待确认", "机构覆盖/调研")
+    _add_score_item(dim, "机构覆盖/调研", 4, inst_score, kind, reason)
+    scarce = priority_hit or manual_unique
+    _add_score_item(dim, "细分概念稀缺性", 3, 3 if scarce else 1.5, "bonus" if scarce else "neutral", "细分方向或人工唯一性支持稀缺性" if scarce else "细分稀缺性待确认")
+
+    # 业绩验证 20
+    dim = breakdown["业绩验证"]
+    for item_name, weight, value, rules in [
+        ("营收增速", 4, rev, [(lambda v: v >= 30, 1, "营收放量"), (lambda v: v >= 15, 0.8, "营收增长较快"), (lambda v: v < 0, 0.2, "成长失速")]),
+        ("扣非净利润增速", 5, _row_num(row, "扣非净利润增速%"), [(lambda v: v >= 30, 1, "扣非改善"), (lambda v: v >= 10, 0.75, "扣非利润增长"), (lambda v: v < 0, 0.2, "扣非承压")]),
+        ("ROE", 3, _row_num(row, "ROE%"), [(lambda v: v >= 15, 1, "ROE改善"), (lambda v: v >= 8, 0.7, "ROE尚可"), (lambda v: v < 5, 0.25, "ROE承压")]),
+        ("毛利率变化", 3, _row_num(row, "毛利率变化%", "gross_margin_change"), [(lambda v: v > 1, 1, "毛利率改善"), (lambda v: v >= -1, 0.5, "毛利率平稳"), (lambda v: v < -1, 0.25, "毛利率承压")]),
+        ("现金流/净利润", 3, _row_num(row, "经营现金流/净利润", "ocf_to_profit"), [(lambda v: v >= 0.8, 1, "现金流健康"), (lambda v: v >= 0.3, 0.55, "现金流待观察"), (lambda v: v < 0.3, 0.2, "现金流背离")]),
+        ("净利率变化", 2, _row_num(row, "净利率变化%", "net_margin_change"), [(lambda v: v > 1, 1, "净利率改善"), (lambda v: v >= -1, 0.5, "净利率平稳"), (lambda v: v < -1, 0.25, "净利率承压")]),
+    ]:
+        item_score, kind, reason = _score_bucket(value, weight, rules, f"{item_name}数据缺失，按中性分处理", item_name)
+        _add_score_item(dim, item_name, weight, item_score, kind, reason)
+    if rev is not None and _row_num(row, "扣非净利润增速%") is not None and rev >= 0 and _row_num(row, "扣非净利润增速%") >= rev + 10:
+        dim["bonus_items"].append({"name": "利润弹性", "score": 0, "raw_score": 0, "reason": "扣非利润增速快于收入"})
+    else:
+        dim["neutral_items"].append({"name": "利润弹性", "score": 0, "raw_score": 0, "reason": "利润弹性待确认"})
+
+    # 筹码位置 20
+    dim = breakdown["筹码位置"]
+    trend_score = 2.5
+    trend_reason = "趋势位置待确认"
+    trend_kind = "neutral"
+    if _f(row.get("_rps_pct"), 0) >= 90 or bool(row.get("_ma_all_bull", False)):
+        trend_score, trend_kind, trend_reason = 5, "bonus", "RPS强势或均线多头"
+    elif _row_num(row, "近20日涨幅%") is not None and _row_num(row, "近20日涨幅%") < -10:
+        trend_score, trend_kind, trend_reason = 1.5, "penalty", "趋势位置偏弱"
+    _add_score_item(dim, "趋势位置", 5, trend_score, trend_kind, trend_reason)
+    volume_health = _row_num(row, "成交额亿")
+    vol_score, kind, reason = _score_bucket(volume_health, 4, [(lambda v: v >= 5, 1, "成交额健康"), (lambda v: v >= 2, 0.75, "成交额尚可"), (lambda v: v < 1, 0.25, "流动性不足")], "成交额/换手健康度待确认", "成交额/换手健康度")
+    _add_score_item(dim, "成交额/换手健康度", 4, vol_score, kind, reason)
+    chip = _row_num(row, "chip_concentration")
+    ratio = _row_num(row, "_ratio")
+    chip_value = chip if chip is not None else ratio
+    chip_score, kind, reason = _score_bucket(chip_value, 5, [(lambda v: v > 0.02, 1, "筹码集中"), (lambda v: v >= 0, 0.65, "筹码未明显发散"), (lambda v: v < -0.01, 0.2, "筹码分散")], "缺 cyq_chips/筹码代理数据，不触发筹码集中或筹码分散", "筹码集中度")
+    _add_score_item(dim, "筹码集中", 5, chip_score, kind, reason)
+    holder = _row_num(row, "股东户数环比%", "shareholder_count_change")
+    holder_score, kind, reason = _score_bucket(holder, 3, [(lambda v: v <= -3, 1, "股东户数下降"), (lambda v: v <= 3, 0.5, "股东户数平稳"), (lambda v: v > 3, 0.2, "股东户数上升")], "缺股东户数变化，不触发股东户数相关标签", "股东户数变化")
+    _add_score_item(dim, "股东户数变化", 3, holder_score, kind, reason)
+    pledge = _row_num(row, "大股东质押率%", "pledge_ratio")
+    inst = _row_num(row, "institution_buy_sell", "近5日机构净买入万")
+    pledge_inst_score = 1.5
+    pledge_kind = "neutral"
+    pledge_reason = "质押/龙虎榜/机构买卖待确认"
+    if pledge is not None and pledge > 50:
+        pledge_inst_score, pledge_kind, pledge_reason = 0.5, "penalty", "质押风险"
+    elif inst is not None and inst > 0:
+        pledge_inst_score, pledge_kind, pledge_reason = 3, "bonus", "机构净买"
+    elif inst is not None and inst < 0:
+        pledge_inst_score, pledge_kind, pledge_reason = 1, "penalty", "机构净卖"
+    _add_score_item(dim, "质押/龙虎榜/机构买卖", 3, pledge_inst_score, pledge_kind, pledge_reason)
+
+    # 可拿住程度 20
+    dim = breakdown["可拿住程度"]
+    _add_score_item(dim, "趋势稳定", 4, 4 if bool(row.get("_ma20_up", False)) else 2, "bonus" if bool(row.get("_ma20_up", False)) else "neutral", "趋势稳定" if bool(row.get("_ma20_up", False)) else "趋势稳定待确认")
+    perf_score = breakdown["业绩验证"]["score"]
+    _add_score_item(dim, "业绩验证强", 5, 5 if perf_score >= 15 else (2.5 if perf_score >= 10 else 1.5), "bonus" if perf_score >= 15 else ("neutral" if perf_score >= 10 else "penalty"), "业绩验证强" if perf_score >= 15 else "业绩验证待确认")
+    cf_value = _row_num(row, "经营现金流/净利润", "ocf_to_profit")
+    cf_score, kind, reason = _score_bucket(cf_value, 4, [(lambda v: v >= 0.8, 1, "现金流质量好"), (lambda v: v >= 0.3, 0.5, "现金流质量待观察"), (lambda v: v < 0.3, 0.2, "现金流质量承压")], "缺现金流质量数据，按中性分处理，不触发现金流背离", "现金流质量")
+    _add_score_item(dim, "现金流质量", 4, cf_score, kind, reason)
+    risk_count = _risk_label_count(row.get("风险标签", ""))
+    risk_score = 3 if risk_count == 0 else (1.5 if risk_count <= 2 else 0.5)
+    _add_score_item(dim, "风险标签数量", 3, risk_score, "bonus" if risk_count == 0 else ("neutral" if risk_count <= 2 else "penalty"), "风险标签少" if risk_count == 0 else f"风险标签数量 {risk_count}")
+    forecast = _row_num(row, "forecast_net_profit", "forecast_eps")
+    forecast_score, kind, reason = _score_bucket(forecast, 2, [(lambda v: v > 0, 1, "盈利预测上修或为正"), (lambda v: v < 0, 0.2, "盈利预测下修")], "缺 report_rc，不触发盈利预测上修/下修", "盈利预测上修/下修")
+    _add_score_item(dim, "盈利预测上修/下修", 2, forecast_score, kind, reason)
+    complete_hint = 1 if not _is_missing_value(row.get("tushare_fields")) else 0.5
+    _add_score_item(dim, "数据完整率", 1, complete_hint, "bonus" if complete_hint > 0.5 else "neutral", "Tushare字段已补齐部分数据" if complete_hint > 0.5 else "数据完整率待提升")
+    logic_ok = _manual_positive(row, "人工备注", "订单验证", "产能释放")
+    _add_score_item(dim, "核心逻辑未证伪", 1, 1 if logic_ok else 0.5, "bonus" if logic_ok else "neutral", "人工备注或订单/产能验证支持" if logic_ok else "核心逻辑待人工复核")
+
+    for dim_name, dim_data in breakdown.items():
+        dim_data["score"] = round(_clamp(dim_data["score"], 0, dim_data["max_score"]), 1)
+        dim_data["net_bonus"] = round(dim_data["score"] - dim_data["max_score"] * 0.5, 1)
+        dim_data["status"] = _dimension_status(dim_name, dim_data["score"])
+
+    dimension_scores = {k: v["score"] for k, v in breakdown.items()}
+    bonus_reasons = [f"{dim}:{item['name']} {item['score']:+g}" for dim, data in breakdown.items() for item in data["bonus_items"] if item.get("score", 0)]
+    penalty_reasons = [f"{dim}:{item['name']} {item['score']:+g}" for dim, data in breakdown.items() for item in data["penalty_items"] if item.get("score", 0)]
+    neutral_reasons = [f"{dim}:{item['name']} - {item['reason']}" for dim, data in breakdown.items() for item in data["neutral_items"]]
+    total = round(sum(dimension_scores.values()), 1)
     return pd.Series({
-        "产业空间得分":s1,"公司唯一性得分":s2,"业绩验证得分":s3,
-        "筹码位置得分":s4,"可拿住程度得分":s5,"综合评分":round(s1+s2+s3+s4+s5,1)
+        "产业空间得分": dimension_scores["产业空间"],
+        "公司唯一性得分": dimension_scores["公司唯一性"],
+        "业绩验证得分": dimension_scores["业绩验证"],
+        "筹码位置得分": dimension_scores["筹码位置"],
+        "可拿住程度得分": dimension_scores["可拿住程度"],
+        "综合评分": total,
+        "score_breakdown": json.dumps(breakdown, ensure_ascii=False),
+        "bonus_reasons": _safe_join(bonus_reasons),
+        "penalty_reasons": _safe_join(penalty_reasons),
+        "neutral_score_reasons": _safe_join(neutral_reasons),
+        "dimension_scores": json.dumps(dimension_scores, ensure_ascii=False),
+        "dimension_score_explanation": json.dumps({k: v["status"] for k, v in breakdown.items()}, ensure_ascii=False),
     })
 
 # ======================== 策略信号加分 ========================
@@ -934,6 +1096,74 @@ def fetch_industry_map(codes, source_df=None):
         for code, info in ex.map(_one, missing):
             result[code] = info
     return {c: result.get(c) or {"industry": "行业待补充", "sector": "", "source": "missing"} for c in codes}
+
+
+def ensure_manual_alpha_tags_file():
+    if os.path.exists(MANUAL_ALPHA_TAGS_FILE):
+        return
+    os.makedirs(DATA_DIR, exist_ok=True)
+    headers = [
+        "symbol", "name", "产业空间标签", "唯一性标签", "卖水人标签", "铲子股标签",
+        "关键材料标签", "关键设备标签", "资源矿权标签", "核心工艺标签", "客户认证壁垒",
+        "订单验证", "产能释放", "核心客户", "人工备注", "updated_at",
+    ]
+    with open(MANUAL_ALPHA_TAGS_FILE, "w", encoding="utf-8-sig", newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow(headers)
+
+
+def load_manual_alpha_tags():
+    ensure_manual_alpha_tags_file()
+    out = {}
+    try:
+        with open(MANUAL_ALPHA_TAGS_FILE, "r", encoding="utf-8-sig", newline="") as f:
+            for row in csv.DictReader(f):
+                code = str(row.get("symbol", "")).strip()
+                if not code:
+                    continue
+                code = code[-6:].zfill(6)
+                out[code] = {k: str(v or "").strip() for k, v in row.items()}
+    except Exception as e:
+        print(f"  [WARN] 人工Alpha标签读取失败: {e}")
+    return out
+
+
+def attach_manual_alpha_tags(df, manual_map=None):
+    out = df.copy()
+    if out.empty:
+        return out
+    manual_map = manual_map or load_manual_alpha_tags()
+    fields = [
+        "产业空间标签", "唯一性标签", "卖水人标签", "铲子股标签", "关键材料标签",
+        "关键设备标签", "资源矿权标签", "核心工艺标签", "客户认证壁垒",
+        "订单验证", "产能释放", "核心客户", "人工备注", "updated_at",
+    ]
+    out["代码"] = out["代码"].astype(str).str.zfill(6)
+    for field in fields:
+        if field not in out.columns:
+            out[field] = ""
+        out[field] = out.apply(lambda r: manual_map.get(str(r.get("代码", "")).zfill(6), {}).get(field, r.get(field, "")), axis=1)
+    return out
+
+
+def enrich_with_tushare(df, include_slow=True):
+    out = df.copy()
+    status = {"token_configured": False, "fields_from_tushare": [], "calls": {}, "errors": {}}
+    if out.empty:
+        return out, status
+    try:
+        from data_providers.tushare_provider import TushareProvider
+        provider = TushareProvider()
+        out, status = provider.enrich_frame(out, include_slow=include_slow)
+        if status.get("token_configured"):
+            fields = status.get("fields_from_tushare") or []
+            print(f"  [TUSHARE] 已补齐/校验字段 {len(fields)} 个")
+        else:
+            print("  [TUSHARE] 未配置 TUSHARE_TOKEN，跳过Tushare补齐")
+    except Exception as e:
+        status["errors"]["enrich"] = str(e)[:300]
+        print(f"  [WARN] Tushare补齐失败，保留原数据继续: {e}")
+    return out, status
 
 def compute_strategy_signals(row, private_codes):
     labels, bonus = [], 0
@@ -1216,6 +1446,70 @@ def _stock_identity_html(row):
     name = str(row.get("名称",""))
     return f'{_ths_name_link(code, name)} <span class="stock-meta">{escape(code)}｜收盘价：{escape(_close_text(row))}</span>'
 
+
+DIMENSION_CLASS = {
+    "产业空间": "dim-industry",
+    "公司唯一性": "dim-unique",
+    "业绩验证": "dim-performance",
+    "筹码位置": "dim-chip",
+    "可拿住程度": "dim-hold",
+}
+
+
+def _parse_score_breakdown(row):
+    raw = row.get("score_breakdown", "")
+    if isinstance(raw, dict):
+        return raw
+    if not raw:
+        return {}
+    try:
+        return json.loads(str(raw))
+    except Exception:
+        return {}
+
+
+def _score_item_group(title, items, cls):
+    if not items:
+        return ""
+    lis = []
+    for item in items:
+        delta = _f(item.get("score", 0), 0)
+        sign = f"{delta:+.1f}" if abs(delta) > 0.01 else "0"
+        lis.append(f"<li><span>{escape(str(item.get('name','')))} {sign}</span><em>{escape(str(item.get('reason','')))}</em></li>")
+    return f"<div class='score-item-group {cls}'><strong>{title}</strong><ul>{''.join(lis)}</ul></div>"
+
+
+def score_breakdown_html(row):
+    score = _f(row.get("final_score", row.get("综合评分", 0)), 0)
+    breakdown = _parse_score_breakdown(row)
+    if not breakdown:
+        return f"<span class='score-inline'>综合评分：{score:.0f}</span>"
+    dims = []
+    for dim_name in ["产业空间", "公司唯一性", "业绩验证", "筹码位置", "可拿住程度"]:
+        info = breakdown.get(dim_name, {})
+        dim_score = _f(info.get("score", 0), 0)
+        max_score = _f(info.get("max_score", 20), 20)
+        net = _f(info.get("net_bonus", dim_score - max_score * 0.5), 0)
+        status = str(info.get("status", "待确认"))
+        dim_cls = DIMENSION_CLASS.get(dim_name, "")
+        detail = (
+            _score_item_group("加分项", info.get("bonus_items", []), "bonus")
+            + _score_item_group("扣分项", info.get("penalty_items", []), "penalty")
+            + _score_item_group("中性处理", info.get("neutral_items", []), "neutral")
+        )
+        dims.append(
+            f"<details class='dimension-detail {dim_cls}'>"
+            f"<summary>{escape(dim_name)}：{dim_score:.0f}/{max_score:.0f}｜{net:+.0f}｜{escape(status)}</summary>"
+            f"<div class='dimension-body'>{detail}</div>"
+            f"</details>"
+        )
+    return (
+        f"<details class='score-details'>"
+        f"<summary>综合评分：{score:.0f} ⓘ</summary>"
+        f"<div class='score-panel'>{''.join(dims)}</div>"
+        f"</details>"
+    )
+
 def _split_labels(value, sep="+"):
     if value is None:
         return []
@@ -1228,8 +1522,6 @@ def risk_labels(row):
         labels = existing
     else:
         labels = _split_labels(row.get("防坑标签",""))
-    if _f(row.get("未来30日解禁%", 0), 0) > 10:
-        labels.append("减持风险")
     seen, out = set(), []
     for label in labels:
         if label in ("无明显风险", "无策略触发"):
@@ -1259,11 +1551,10 @@ def _suggested_position_for_level(level):
         "短线趋势股": "刺客仓",
         "趋势成长股": "卫星仓",
         "核心成长股": "核心仓",
-        "备选观察": "额外候选池",
-        "普通观察": "观察",
-        "观察": "观察",
+        "备选观察": "观察仓",
+        "观察仓": "观察仓",
         "剔除": "风险剔除",
-    }.get(level, "观察")
+    }.get(level, "观察仓")
 
 def infer_candidate_level(row):
     pos = str(row.get("仓位类型",""))
@@ -1281,10 +1572,8 @@ def infer_candidate_level(row):
         return "趋势成长股"
     if 5 <= turnover <= 20 and vol > 1.5 and amount > 2:
         return "短线趋势股"
-    if _f(row.get("综合评分",0)) >= 60:
-        return "备选观察"
     if _f(row.get("综合评分",0)) >= 45:
-        return "普通观察"
+        return "备选观察"
     return "剔除"
 
 def load_review_panel():
@@ -1330,6 +1619,7 @@ def _system_header_html(stats, mkt, candidate_total):
     stats = stats or {}
     source_bits = [
         "行情:腾讯/tdxpy",
+        "Tushare:8000积分实测可用" if (stats.get("tushare_status") or {}).get("token_configured") else "Tushare:待配置/待注入环境变量",
         "财务:东财" if stats.get("financial_coverage", 0) else "财务:待确认",
         "行业:原始字段/映射/akshare",
         "复盘:本地JSON" if os.path.exists(REVIEW_PANEL_FILE) else "复盘:未接入",
@@ -1350,8 +1640,13 @@ def _system_header_html(stats, mkt, candidate_total):
 
 def _candidate_detail_table_html(df):
     if df is None or df.empty:
-        return '<div class="watch-section"><h3>股票明细</h3><p>今日无候选股票</p></div>'
-    headers = ["股票", "建议仓位", "候选层级", "综合评分", "行业", "策略标签", "风险标签", "低分原因", "数据完整率", "操作建议"]
+        return '<div class="watch-section"><h3>股票明细 / 观察仓</h3><p>今日无观察仓股票</p></div>'
+    df = df[df.get("position_type", "") == "观察仓"].copy() if "position_type" in df.columns else df.copy()
+    if df.empty:
+        return '<div class="watch-section"><h3>股票明细 / 观察仓</h3><p>今日无观察仓股票</p></div>'
+    df["_risk_count"] = df.apply(lambda r: _risk_label_count(r.get("风险标签", "")), axis=1)
+    df = df.sort_values(["final_score", "data_confidence", "成交额亿", "_risk_count"], ascending=[False, False, False, True]).head(10)
+    headers = ["股票", "行业", "建议仓位", "候选层级", "综合评分", "数据可信度", "策略标签", "风险标签", "低分原因"]
     rows = []
     for _, r in df.iterrows():
         strategy = strategy_tags_html(r)
@@ -1359,22 +1654,21 @@ def _candidate_detail_table_html(df):
         rows.append(
             "<tr>"
             f"<td>{_stock_identity_html(r)}</td>"
+            f"<td>{escape(str(_sector_text(r)))}</td>"
             f"<td>{escape(str(r.get('position_type', r.get('建议仓位类型',''))))}</td>"
             f"<td>{escape(str(r.get('candidate_level', r.get('候选层级',''))))}</td>"
-            f"<td data-sort-value='{_f(r.get('final_score', r.get('综合评分',0))):.2f}'>{_f(r.get('final_score', r.get('综合评分',0))):.1f}</td>"
-            f"<td>{escape(str(_sector_text(r)))}<br><span class='muted'>来源：{escape(str(r.get('industry_source','')))}</span></td>"
+            f"<td data-sort-value='{_f(r.get('final_score', r.get('综合评分',0))):.2f}'>{score_breakdown_html(r)}</td>"
+            f"<td data-sort-value='{_f(r.get('data_confidence', r.get('data_completeness',0))):.2f}'>{_f(r.get('data_confidence', r.get('data_completeness',0))):.1f}%</td>"
             f"<td>{strategy}</td>"
             f"<td>{risk}</td>"
             f"<td>{escape(str(r.get('low_score_reason','')))}</td>"
-            f"<td data-sort-value='{_f(r.get('data_completeness',0)):.2f}'>{_f(r.get('data_completeness',0)):.1f}%</td>"
-            f"<td>{escape(str(r.get('操作建议', infer_action_advice(r))))}</td>"
             "</tr>"
         )
     head = "".join(f"<th>{h}</th>" for h in headers)
     return f"""
   <div class="watch-section">
-    <h3>股票明细</h3>
-    <p class="source-note">额外候选池：不属于核心仓、卫星仓、刺客仓，但综合评分、数据完整率或策略信号仍值得继续观察的10只备选标的。</p>
+    <h3>股票明细 / 观察仓</h3>
+    <p class="source-note">观察仓：排除核心仓、卫星仓、刺客仓后，按综合评分、数据可信度、成交额和风险标签数量排序的最多10只备选观察标的。</p>
     <table class="sortable-table">
       <thead><tr>{head}</tr></thead>
       <tbody>{''.join(rows)}</tbody>
@@ -1392,8 +1686,7 @@ def _stats_html(stats):
       <div class="stat-card"><span>核心仓</span><strong>{int(stats.get('core_candidates', 0))}</strong></div>
       <div class="stat-card"><span>卫星仓</span><strong>{int(stats.get('satellite_candidates', 0))}</strong></div>
       <div class="stat-card"><span>刺客仓</span><strong>{int(stats.get('assassin_candidates', 0))}</strong></div>
-      <div class="stat-card"><span>额外候选池</span><strong>{int(stats.get('extra_candidates', 0))}</strong></div>
-      <div class="stat-card"><span>观察池</span><strong>{int(stats.get('observation_count', 0))}</strong></div>
+      <div class="stat-card observe"><span>观察仓</span><strong>{int(stats.get('observation_count', 0))}</strong></div>
       <div class="stat-card risk"><span>风险剔除</span><strong>{int(stats.get('risk_removed', 0))}</strong></div>
     </div>
   </div>"""
@@ -1430,8 +1723,8 @@ def generate_html_report(assassin, satellite, core, candidate_pool, mkt, zt_perf
     holder_map = holder_map or {}
     lockup_map = lockup_map or {}
     tag_explanations_json = json.dumps(TAG_EXPLANATIONS, ensure_ascii=False)
-    detail_df = all_selected if all_selected is not None else candidate_pool
-    header_html = _system_header_html(stats, mkt, len(detail_df) if detail_df is not None else 0)
+    detail_df = candidate_pool
+    header_html = _system_header_html(stats, mkt, len(all_selected) if all_selected is not None else len(candidate_pool))
     review_html = _review_guide_html()
     stats_html = _stats_html(stats)
     detail_table_html = _candidate_detail_table_html(detail_df)
@@ -1439,7 +1732,7 @@ def generate_html_report(assassin, satellite, core, candidate_pool, mkt, zt_perf
     def card(row, color):
         name  = row.get("名称","")
         code  = row.get("代码","")
-        pos   = row.get("仓位类型","")
+        pos   = row.get("position_type", row.get("仓位类型",""))
         score = _f(row.get("综合评分",0))
         roe   = row.get("ROE%",0) or 0
         rv    = row.get("营收同比%",0) or 0
@@ -1447,6 +1740,7 @@ def generate_html_report(assassin, satellite, core, candidate_pool, mkt, zt_perf
         sector= _sector_text(row)
         level = str(row.get("候选层级","")).strip() or infer_candidate_level(row)
         suggested = str(row.get("建议仓位类型","")).strip() or pos
+        confidence = _f(row.get("data_confidence", row.get("data_completeness", 0)), 0)
 
         # 基本面/技术评级
         fund_score = min(100, roe/25*50 + rv/30*50)
@@ -1471,8 +1765,8 @@ def generate_html_report(assassin, satellite, core, candidate_pool, mkt, zt_perf
         holder_html = ""
         if pos in ("核心仓","卫星仓") and holder:
             ratio = holder.get("change_ratio",0)
-            arrow = "↓集中" if holder.get("declining_2") else ("↑分散" if ratio>0 else "→平稳")
-            hcolor = "#27ae60" if holder.get("declining_2") else ("#e74c3c" if ratio>0 else "#7f8c8d")
+            arrow = "↓股东户数下降" if holder.get("declining_2") else ("↑股东户数上升" if ratio>0 else "→股东户数平稳")
+            hcolor = "#16A34A" if holder.get("declining_2") else ("#DC2626" if ratio>0 else "#64748B")
             holder_html = f'<span style="color:{hcolor};font-size:0.8em;"> {arrow}{abs(ratio):.1f}%</span>'
 
         # 解禁预警橙色边框
@@ -1483,27 +1777,26 @@ def generate_html_report(assassin, satellite, core, candidate_pool, mkt, zt_perf
 
         comment = ai_comment(row)
         return f"""
-        <div class="stock-card" style="{border_style}">
+        <div class="stock-card {POSITION_CLASS.get(str(suggested), 'position-watch')}" style="{border_style}">
             <div class="stock-header">
                 <span class="stock-name">{_stock_identity_html(row)}{dtb_icon}</span>
                 {f'<span class="dtb-tip">{dtb_tip}</span>' if dtb_tip else ''}
-                <span class="stock-score" style="color:{color};">{score:.1f}</span>
+                <span class="stock-score" style="color:{color};">{score:.0f}</span>
             </div>
-            <div class="stock-sector">行业: {escape(str(sector))}{holder_html}
-              {f'<span style="color:#e67e22;font-size:0.8em;"> ⚠解禁{lockup:.0f}%</span>' if lockup>10 else ''}
-            </div>
-            <div class="stock-mainline">行业：{escape(str(sector))}｜建议仓位：{escape(str(suggested))}｜候选层级：{escape(str(level))}｜综合评分：{score:.1f}</div>
-            <div class="ratings">
+            <div class="stock-mainline">行业：{escape(str(sector))}｜建议仓位：{escape(str(suggested))}｜候选层级：{escape(str(level))}｜数据可信度：{confidence:.0f}%{holder_html}{f'｜解禁{lockup:.0f}%' if lockup>10 else ''}</div>
+            <div class="score-slot">{score_breakdown_html(row)}</div>
+            <div class="ratings"><span class="tag-label">策略标签</span>
                 {tema_html}
                 {strategy_tags_html(row)}
+            </div>
+            <div class="ratings risk-row"><span class="tag-label">风险标签</span>
                 {risk_tags_html(row)}
             </div>
-            <div class="ai-comment">💬 {escape(str(comment))}</div>
         </div>"""
 
-    assassin_cards = "\n".join(card(row, "#e74c3c") for _, row in assassin.head(TOP_PER_SECTION).iterrows())
-    satellite_cards = "\n".join(card(row, "#2980b9") for _, row in satellite.head(TOP_PER_SECTION).iterrows())
-    core_cards = "\n".join(card(row, "#27ae60") for _, row in core.head(TOP_PER_SECTION).iterrows())
+    assassin_cards = "\n".join(card(row, "#EA580C") for _, row in assassin.head(TOP_PER_SECTION).iterrows())
+    satellite_cards = "\n".join(card(row, "#4F46E5") for _, row in satellite.head(TOP_PER_SECTION).iterrows())
+    core_cards = "\n".join(card(row, "#BE123C") for _, row in core.head(TOP_PER_SECTION).iterrows())
     def _avg_col(frame, col):
         if frame.empty or col not in frame.columns:
             return 0.0
@@ -1607,10 +1900,58 @@ body {{ font-family: 'Segoe UI', Roboto, sans-serif; background: #f5f7fa; margin
 .tag-modal-card dt {{ color: #60707c; font-weight: 700; }}
 .tag-modal-card dd {{ margin: 0; }}
 .tag-modal-close {{ float: right; border: 0; background: #ecf0f1; border-radius: 4px; padding: 5px 10px; cursor: pointer; }}
+body {{ background: #F8FAFC; color: #172033; }}
+.header, .review-guide, .stats-panel, .section, .watch-section, .risk-brief {{ background: #FFFFFF; border: 1px solid #E5E7EB; border-radius: 8px; box-shadow: 0 6px 18px rgba(15,23,42,0.05); }}
+.header-grid div, .stat-card {{ border-radius: 8px; border: 1px solid #E5E7EB; background: #F9FAFB; }}
+.stats-grid {{ grid-template-columns: repeat(6, minmax(110px, 1fr)); }}
+.stat-card:nth-child(2), .position-core {{ background: #FFF1F2; color: #BE123C; border-color: #FDA4AF; }}
+.stat-card:nth-child(3), .position-satellite {{ background: #EEF2FF; color: #4F46E5; border-color: #A5B4FC; }}
+.stat-card:nth-child(4), .position-assassin {{ background: #FFF7ED; color: #EA580C; border-color: #FDBA74; }}
+.stat-card.observe, .position-watch {{ background: #F0FDFA; color: #0F766E; border-color: #5EEAD4; }}
+.stat-card.risk, .position-risk {{ background: #F3F4F6; color: #6B7280; border-color: #D1D5DB; }}
+.stat-card strong {{ color: currentColor; }}
+.sections {{ display: grid; grid-template-columns: repeat(3, minmax(280px, 1fr)); gap: 16px; }}
+.section {{ min-width: 0; }}
+.section-title {{ color: #111827; justify-content: space-between; gap: 8px; }}
+.stock-card {{ border: 1px solid #E5E7EB; border-radius: 8px; padding: 12px; margin-bottom: 12px; box-shadow: 0 4px 12px rgba(15,23,42,0.04); }}
+.stock-header {{ align-items: center; }}
+.stock-mainline {{ color: #334155; line-height: 1.65; margin-top: 6px; }}
+.stock-score {{ font-size: 1.4em; }}
+.ratings {{ align-items: center; margin: 8px 0 0; }}
+.tag-label {{ font-size: 0.76em; color: #64748B; margin-right: 2px; min-width: 52px; }}
+.tag-chip {{ border-radius: 6px; padding: 3px 8px; background: #F8FAFC; border: 1px solid #CBD5E1; color: #64748B; }}
+.risk-row:empty {{ display: none; }}
+.score-slot {{ margin-top: 8px; }}
+.score-details {{ display: inline-block; width: 100%; }}
+.score-details > summary {{ cursor: pointer; list-style: none; display: inline-flex; align-items: center; gap: 4px; padding: 5px 9px; border-radius: 6px; background: #F8FAFC; border: 1px solid #CBD5E1; color: #334155; font-weight: 700; }}
+.score-details > summary::-webkit-details-marker, .dimension-detail > summary::-webkit-details-marker {{ display: none; }}
+.score-panel {{ margin-top: 8px; display: grid; gap: 7px; }}
+.dimension-detail {{ border-radius: 8px; border: 1px solid #E5E7EB; overflow: hidden; background: #FFFFFF; }}
+.dimension-detail > summary {{ cursor: pointer; list-style: none; padding: 8px 10px; font-size: 0.86em; font-weight: 700; }}
+.dim-industry > summary {{ background: #FFF7ED; color: #EA580C; }}
+.dim-unique > summary {{ background: #F3E8FF; color: #7C3AED; }}
+.dim-performance > summary {{ background: #EAFBF1; color: #16A34A; }}
+.dim-chip > summary {{ background: #FFE4E6; color: #BE123C; }}
+.dim-hold > summary {{ background: #E8F3FF; color: #2563EB; }}
+.dimension-body {{ padding: 8px; display: grid; gap: 6px; background: #FFFFFF; }}
+.score-item-group {{ border-radius: 8px; padding: 7px 8px; }}
+.score-item-group strong {{ display: block; margin-bottom: 4px; font-size: 0.82em; }}
+.score-item-group ul {{ margin: 0; padding-left: 16px; }}
+.score-item-group li {{ margin: 2px 0; }}
+.score-item-group span {{ font-weight: 700; }}
+.score-item-group em {{ display: block; font-style: normal; color: inherit; opacity: 0.82; }}
+.score-item-group.bonus {{ background: #EAFBF1; color: #16A34A; }}
+.score-item-group.penalty {{ background: #FFECEC; color: #DC2626; }}
+.score-item-group.neutral {{ background: #F8FAFC; color: #64748B; }}
+.watch-section td .score-details {{ min-width: 210px; }}
+.risk-excluded {{ background: #FFFFFF; border: 1px solid #D1D5DB; border-radius: 8px; padding: 14px 16px; margin-bottom: 20px; color: #6B7280; }}
+.risk-excluded summary {{ cursor: pointer; font-weight: 700; }}
 @media (max-width: 900px) {{
   .header-grid {{ grid-template-columns: 1fr; }}
   .stats-grid {{ grid-template-columns: repeat(2, 1fr); }}
   .stats-detail {{ grid-template-columns: 1fr; }}
+  .sections {{ grid-template-columns: 1fr; }}
+  .watch-section table {{ min-width: 960px; }}
 }}
 </style>
 </head>
@@ -1619,23 +1960,27 @@ body {{ font-family: 'Segoe UI', Roboto, sans-serif; background: #f5f7fa; margin
   {header_html}
   {review_html}
   {stats_html}
-  {detail_table_html}
   <div class="sections">
-    <div class="section" style="border-top: 3px solid #e74c3c;">
-      <div class="section-title">🔴 刺客仓 Top5<span class="avg-score">均分 {_avg_col(assassin, '短线综合评分'):.1f}</span></div>
-      {assassin_cards if not assassin.empty else '<p>今日无符合刺客仓标的</p>'}
-    </div>
-    <div class="section" style="border-top: 3px solid #2980b9;">
-      <div class="section-title">🔵 卫星仓 Top5<span class="avg-score">均分 {_avg_col(satellite, '趋势强度得分'):.1f}</span></div>
-      {satellite_cards if not satellite.empty else '<p>今日无符合卫星仓标的</p>'}
-    </div>
-    <div class="section" style="border-top: 3px solid #27ae60;">
-      <div class="section-title">🟢 核心仓 Top5<span class="avg-score">均分 {_avg_col(core, '综合评分'):.1f}</span></div>
+    <div class="section position-core" style="border-top: 3px solid #FDA4AF;">
+      <div class="section-title">核心仓<span class="avg-score">均分 {_avg_col(core, '综合评分'):.1f}</span></div>
       {core_cards if not core.empty else '<p>今日无符合核心仓标的</p>'}
     </div>
+    <div class="section position-satellite" style="border-top: 3px solid #A5B4FC;">
+      <div class="section-title">卫星仓<span class="avg-score">均分 {_avg_col(satellite, '趋势强度得分'):.1f}</span></div>
+      {satellite_cards if not satellite.empty else '<p>今日无符合卫星仓标的</p>'}
+    </div>
+    <div class="section position-assassin" style="border-top: 3px solid #FDBA74;">
+      <div class="section-title">刺客仓<span class="avg-score">均分 {_avg_col(assassin, '短线综合评分'):.1f}</span></div>
+      {assassin_cards if not assassin.empty else '<p>今日无符合刺客仓标的</p>'}
+    </div>
   </div>
+  {detail_table_html}
+  <details class="risk-excluded">
+    <summary>风险剔除（默认折叠）｜{int((stats or {}).get('risk_removed', 0))} 只</summary>
+    <p>第0层排雷、解禁预警等规则剔除的标的只统计数量；缺数据不会触发风险剔除。</p>
+  </details>
   <div class="risk-brief">
-    <h3>🛡️ 风控简报</h3>
+    <h3>风控简报</h3>
     <p>市场环境：{'多头' if mkt.get('above_ma60',True) else '空头'}，昨日涨停表现 {zt_perf:+.1f}%，炸板率 {zha_ban:.0f}%</p>
     <p>建议总仓位 ≤ 70%，三仓各保留 5 只候选，按信号强弱分批执行。</p>
     <p>单笔止损不超过 -2%，连续亏损两笔请减半仓位，三笔暂停刺客仓操作。</p>
@@ -1670,10 +2015,10 @@ const fields = {{
 function fallbackExplanation(tag) {{
   return {{
     explanation: '该标签来自题材、风险或系统辅助分类，需要结合当日数据复核。',
-    trigger: '系统未配置专属阈值说明，按标签来源字段展示。',
-    fields: [],
+    trigger_condition: '系统未配置专属阈值说明，按标签来源字段展示。',
+    data_required: [],
     position_impact: '不直接改变仓位，需结合综合评分和风险标签。',
-    missing_policy: '缺失数据不直接判定为风险。',
+    missing_data_policy: '缺失数据不直接判定为风险。',
     effect: '辅助提示'
   }};
 }}
@@ -1683,11 +2028,11 @@ document.querySelectorAll('[data-tag]').forEach((el) => {{
     const info = TAG_EXPLANATIONS[tag] || fallbackExplanation(tag);
     fields.title.textContent = tag;
     fields.why.textContent = info.explanation || info.why || '';
-    fields.conditions.textContent = info.trigger || info.conditions || '';
-    fields.logic.textContent = Array.isArray(info.fields) ? info.fields.join('、') : (info.fields || info.logic || '');
+    fields.conditions.textContent = info.trigger_condition || info.trigger || info.conditions || '';
+    fields.logic.textContent = Array.isArray(info.data_required) ? info.data_required.join('、') : (info.fields || info.logic || '');
     fields.position.textContent = info.position_impact || info.position || '';
-    fields.effect.textContent = info.effect;
-    fields.context.textContent = (el.dataset.context || '本标签按当前行数据触发。') + (info.missing_policy ? '；' + info.missing_policy : '');
+    fields.effect.textContent = (info.type ? info.type + ' / ' : '') + (info.effect || '');
+    fields.context.textContent = (el.dataset.context || '本标签按当前行数据触发。') + (info.missing_data_policy ? '；' + info.missing_data_policy : (info.missing_policy ? '；' + info.missing_policy : ''));
     modal.classList.add('open');
   }});
 }});
@@ -1774,7 +2119,7 @@ def select_exclusive_positions(df):
 
     d = df.copy()
     d["代码"] = d["代码"].astype(str).str.zfill(6)
-    d["仓位类型"] = "观察"
+    d["仓位类型"] = "观察仓"
 
     turnover = _num_series(d, "换手率%")
     amount = _num_series(d, "成交额亿")
@@ -1831,22 +2176,33 @@ def select_exclusive_positions(df):
                       .sort_values("综合评分", ascending=False)
                       .head(80)
                       .copy())
-    candidate_pool["仓位类型"] = "观察"
-    candidate_pool["候选层级"] = "普通观察"
-    candidate_pool["建议仓位类型"] = "观察"
+    candidate_pool["仓位类型"] = "观察仓"
+    candidate_pool["候选层级"] = "备选观察"
+    candidate_pool["建议仓位类型"] = "观察仓"
     return assassin, satellite, core, candidate_pool
 
 
-POSITION_SORT_ORDER = {"核心仓": 0, "卫星仓": 1, "刺客仓": 2, "额外候选池": 3, "观察": 4, "风险剔除": 5, "剔除": 5}
+POSITION_SORT_ORDER = {"核心仓": 0, "卫星仓": 1, "刺客仓": 2, "观察仓": 3, "风险剔除": 4, "剔除": 4}
+POSITION_CLASS = {
+    "核心仓": "position-core",
+    "卫星仓": "position-satellite",
+    "刺客仓": "position-assassin",
+    "观察仓": "position-watch",
+    "风险剔除": "position-risk",
+}
 
 
 def normalize_position_type(value, level=""):
     text = str(value or "").strip()
-    if text in ("核心仓", "卫星仓", "刺客仓", "额外候选池", "观察", "风险剔除"):
+    if text == "观察":
+        return "观察仓"
+    if text == "额外候选池":
+        return "观察仓"
+    if text in ("核心仓", "卫星仓", "刺客仓", "观察仓", "风险剔除"):
         return text
     if text == "剔除":
         return "风险剔除"
-    return _suggested_position_for_level(level or "观察")
+    return _suggested_position_for_level(level or "备选观察")
 
 
 def _final_score_value(row):
@@ -1929,7 +2285,7 @@ def _risk_label_count(value):
     return len(_split_labels(value))
 
 
-SEVERE_RISK_TAGS = {"杀猪盘嫌疑", "庄股嫌疑", "筹码危险", "放量派发", "流动性陷阱", "财报疑点", "减持风险", "商誉风险", "估值透支"}
+SEVERE_RISK_TAGS = {"杀猪盘嫌疑", "庄股嫌疑", "高位筹码松动", "获利盘压力", "流动性陷阱", "报表疑点", "减持风险", "商誉风险", "质押风险", "估值透支"}
 
 
 def _has_severe_risk(row):
@@ -1941,7 +2297,7 @@ def enrich_factor_tag_fields(df):
     out = df.copy()
     if out.empty:
         return out
-    strategy_values, risk_values, source_values = [], [], []
+    strategy_values, risk_values, source_values, unknown_values = [], [], [], []
     for _, row in out.iterrows():
         generated = generate_factor_tags(row)
         strategy_tags = generated.get("strategy_tags", [])
@@ -1949,9 +2305,11 @@ def enrich_factor_tag_fields(df):
         strategy_values.append("+".join(strategy_tags))
         risk_values.append("+".join(risk_tags))
         source_values.append(json.dumps(generated.get("source", {}), ensure_ascii=False))
+        unknown_values.append("+".join(generated.get("unknown_tags", [])))
     out["策略标签"] = strategy_values
     out["风险标签"] = risk_values
     out["tag_sources"] = source_values
+    out["unknown_tag"] = unknown_values
     return out
 
 
@@ -1962,7 +2320,7 @@ def finalize_candidate_output(df):
     out["代码"] = out["代码"].astype(str).str.zfill(6)
     if "候选层级" not in out.columns:
         out["候选层级"] = out.apply(infer_candidate_level, axis=1)
-    out["candidate_level"] = out["候选层级"].replace({"": "普通观察", "观察": "普通观察"}).fillna("普通观察")
+    out["candidate_level"] = out["候选层级"].replace({"": "备选观察", "观察": "备选观察", "普通观察": "备选观察"}).fillna("备选观察")
     if "建议仓位类型" not in out.columns:
         out["建议仓位类型"] = out["candidate_level"].map(_suggested_position_for_level)
     out["position_type"] = out.apply(lambda r: normalize_position_type(r.get("建议仓位类型", r.get("仓位类型", "")), r.get("candidate_level", "")), axis=1)
@@ -1974,21 +2332,25 @@ def finalize_candidate_output(df):
     out = out.assign(_rank_order=rank_order).sort_values(["final_score", "_rank_order", "成交额亿"], ascending=[False, True, False]).reset_index(drop=True)
     out["score_rank"] = np.arange(1, len(out) + 1)
 
-    missing_values, completeness_values, dimension_values = [], [], []
+    missing_values, completeness_values, confidence_values, dimension_values = [], [], [], []
     auto_values, manual_values = [], []
     for _, row in out.iterrows():
         missing = _field_missing_names(row)
         completeness = _data_completeness_from_missing(missing)
         dimension = _dimension_completeness(row)
+        dim_avg = float(np.mean(list(dimension.values()))) if dimension else completeness
+        confidence = round(_clamp(completeness * 0.7 + dim_avg * 0.3, 0, 100), 1)
         present_auto = [spec["name"] for spec in DATA_AUDIT_FIELDS if spec["name"] in AUTO_SCORE_FIELD_NAMES and spec["name"] not in missing]
         manual_needed = [spec["name"] for spec in DATA_AUDIT_FIELDS if spec["name"] in missing and spec.get("external")]
         missing_values.append(_safe_join(missing))
         completeness_values.append(completeness)
+        confidence_values.append(confidence)
         dimension_values.append(json.dumps(dimension, ensure_ascii=False))
         auto_values.append(_safe_join(present_auto))
         manual_values.append(_safe_join(manual_needed))
     out["missing_fields"] = missing_values
     out["data_completeness"] = completeness_values
+    out["data_confidence"] = confidence_values
     out["dimension_completeness"] = dimension_values
     out["auto_score_fields"] = auto_values
     out["manual_score_fields"] = manual_values
@@ -2006,33 +2368,33 @@ def apply_extra_candidate_pool_rules(df):
         return out
     core_positions = {"核心仓", "卫星仓", "刺客仓"}
     base_mask = ~out["position_type"].isin(core_positions)
-    out.loc[base_mask, "position_type"] = "观察"
-    out.loc[base_mask, "candidate_level"] = "普通观察"
-    out.loc[base_mask, "候选层级"] = "普通观察"
-    out.loc[base_mask, "建议仓位类型"] = "观察"
+    out.loc[base_mask, "position_type"] = "观察仓"
+    out.loc[base_mask, "candidate_level"] = "备选观察"
+    out.loc[base_mask, "候选层级"] = "备选观察"
+    out.loc[base_mask, "建议仓位类型"] = "观察仓"
 
     risk_counts = out.apply(lambda r: _risk_label_count(r.get("风险标签", "")), axis=1)
     eligible = (
         base_mask
-        & (pd.to_numeric(out["final_score"], errors="coerce").fillna(0) >= 60)
-        & (pd.to_numeric(out["data_completeness"], errors="coerce").fillna(0) >= 30)
-        & out["策略标签"].fillna("").astype(str).str.strip().ne("")
+        & (pd.to_numeric(out["final_score"], errors="coerce").fillna(0) >= 45)
         & ~out.apply(_has_severe_risk, axis=1)
     )
-    extra_codes = (
+    observation_codes = (
         out[eligible].assign(_risk_count=risk_counts[eligible])
-        .sort_values(["final_score", "data_completeness", "成交额亿", "_risk_count"], ascending=[False, False, False, True])
+        .sort_values(["final_score", "data_confidence", "成交额亿", "_risk_count"], ascending=[False, False, False, True])
         .head(10)["代码"]
         .astype(str)
         .tolist()
     )
-    extra_mask = out["代码"].astype(str).isin(extra_codes)
-    out.loc[extra_mask, "position_type"] = "额外候选池"
-    out.loc[extra_mask, "candidate_level"] = "备选观察"
-    out.loc[extra_mask, "候选层级"] = "备选观察"
-    out.loc[extra_mask, "建议仓位类型"] = "额外候选池"
+    observation_mask = out["代码"].astype(str).isin(observation_codes)
+    keep_mask = out["position_type"].isin(core_positions) | observation_mask
+    out = out[keep_mask].copy()
+    out.loc[observation_mask.loc[out.index], "position_type"] = "观察仓"
+    out.loc[observation_mask.loc[out.index], "candidate_level"] = "备选观察"
+    out.loc[observation_mask.loc[out.index], "候选层级"] = "备选观察"
+    out.loc[observation_mask.loc[out.index], "建议仓位类型"] = "观察仓"
     out["_position_order"] = out["position_type"].map(lambda x: POSITION_SORT_ORDER.get(x, 9))
-    out = out.sort_values(["_position_order", "final_score", "成交额亿"], ascending=[True, False, False]).reset_index(drop=True)
+    out = out.sort_values(["_position_order", "final_score", "data_confidence", "成交额亿"], ascending=[True, False, False, False]).reset_index(drop=True)
     return out.drop(columns=["_position_order"], errors="ignore")
 
 
@@ -2106,8 +2468,8 @@ def build_candidate_stats(df, risk_removed=0):
         "assassin_candidates": int((position_series == "刺客仓").sum()) if "position_type" in d.columns else int(assassin_mask.sum()),
         "satellite_candidates": int((position_series == "卫星仓").sum()) if "position_type" in d.columns else int(satellite_mask.sum()),
         "core_candidates": int((position_series == "核心仓").sum()) if "position_type" in d.columns else int(core_mask.sum()),
-        "extra_candidates": int((position_series == "额外候选池").sum()),
-        "observation_count": int((position_series == "观察").sum()) if "position_type" in d.columns else int(observation_mask.sum()),
+        "extra_candidates": 0,
+        "observation_count": int((position_series == "观察仓").sum()) if "position_type" in d.columns else int(observation_mask.sum()),
         "risk_removed": int(risk_removed),
         "top_strategy_tags": top_tags,
         "high_risk_count": int(high_risk_count),
@@ -2890,6 +3252,17 @@ def main():
                 .reset_index(drop=True))
     print(f"  评分完成，候选宇宙 {len(df_final)} 只（含综合评分45+、短线/趋势补充池）")
 
+    # 13b. Tushare 8000积分能力补齐最终候选宇宙，再重算五维评分。
+    print(f"[TUSHARE] 使用Tushare 8000积分接口补齐候选宇宙（{len(df_final)} 只）...")
+    df_final, tushare_status = enrich_with_tushare(df_final, include_slow=False)
+    df_final = attach_manual_alpha_tags(df_final)
+    scores = df_final.apply(score_five_dim, axis=1)
+    for col in scores.columns:
+        df_final[col] = scores[col]
+    df_final["五维评分"] = df_final["综合评分"]
+    df_final["策略加分"] = pd.to_numeric(df_final.get("策略加分", 0), errors="coerce").fillna(0).clip(0, 20)
+    df_final["综合评分"] = (df_final["五维评分"] + df_final["策略加分"]).clip(upper=100).round(1)
+
     # 14. 富集信息（仅对最终候选股）
     final_codes = df_final["代码"].tolist()
     print(f"[ENRICH] 获取富集数据（{len(final_codes)} 只）...")
@@ -2934,17 +3307,35 @@ def main():
     core = attach_display_fields(core, industry_map)
     candidate_pool = attach_display_fields(candidate_pool, industry_map)
     all_selected = pd.concat([assassin, satellite, core, candidate_pool], ignore_index=True).drop_duplicates(subset="代码")
+    all_selected, tushare_status_slow = enrich_with_tushare(all_selected, include_slow=True)
+    all_selected = attach_manual_alpha_tags(all_selected)
+    scores = all_selected.apply(score_five_dim, axis=1)
+    for col in scores.columns:
+        all_selected[col] = scores[col]
+    all_selected["五维评分"] = all_selected["综合评分"]
+    all_selected["策略加分"] = pd.to_numeric(all_selected.get("策略加分", 0), errors="coerce").fillna(0).clip(0, 20)
+    all_selected["综合评分"] = (all_selected["五维评分"] + all_selected["策略加分"]).clip(upper=100).round(1)
     all_selected = enrich_factor_tag_fields(all_selected)
+    scores = all_selected.apply(score_five_dim, axis=1)
+    for col in scores.columns:
+        all_selected[col] = scores[col]
+    all_selected["五维评分"] = all_selected["综合评分"]
+    all_selected["策略加分"] = pd.to_numeric(all_selected.get("策略加分", 0), errors="coerce").fillna(0).clip(0, 20)
+    all_selected["综合评分"] = (all_selected["五维评分"] + all_selected["策略加分"]).clip(upper=100).round(1)
     all_selected = finalize_candidate_output(all_selected)
     all_selected = apply_extra_candidate_pool_rules(all_selected)
     all_selected["操作建议"] = all_selected.apply(infer_action_advice, axis=1)
     stats = build_candidate_stats(all_selected, risk_removed=hard_removed + lockup_removed)
     stats["updated_at"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     stats["financial_coverage"] = len(fin_map)
+    merged_tushare_status = dict(tushare_status or {})
+    merged_tushare_status["selected_enrich"] = tushare_status_slow
+    merged_tushare_status["fields_from_tushare"] = sorted(set((tushare_status or {}).get("fields_from_tushare", []) + (tushare_status_slow or {}).get("fields_from_tushare", [])))
+    stats["tushare_status"] = merged_tushare_status
     assassin = all_selected[all_selected["position_type"] == "刺客仓"].copy()
     satellite = all_selected[all_selected["position_type"] == "卫星仓"].copy()
     core = all_selected[all_selected["position_type"] == "核心仓"].copy()
-    candidate_pool = all_selected[all_selected["position_type"] == "额外候选池"].copy()
+    candidate_pool = all_selected[all_selected["position_type"] == "观察仓"].copy()
 
     # 16. 保存CSV
     save_cols = ["代码","名称","收盘价","industry","行业","sector","现价","涨跌幅%","市盈率","市净率","总市值亿","流通市值亿",
@@ -2954,17 +3345,19 @@ def main():
                  "题材标签","近30日上榜次数","近5日机构净买入万","股东户数环比%","未来30日解禁%",
                  "短线综合评分","量能阶段","candidate_level","position_type","候选层级","建议仓位类型","仓位类型","风险标签","防坑标签",
                  "score_reason","low_score_reason","missing_fields","data_completeness","auto_score_fields","manual_score_fields",
-                 "industry_source","tag_explanations"]
+                 "industry_source","tag_explanations","data_confidence","score_breakdown","bonus_reasons","penalty_reasons","neutral_score_reasons",
+                 "dimension_scores","dimension_score_explanation","tushare_fields","ts_code","list_date","market_name","exchange",
+                 "毛利率%","毛利率变化%","净利率%","净利率变化%","经营现金流/净利润","资产负债率%","total_assets","total_liab",
+                 "accounts_receiv","inventories","goodwill","n_cashflow_act","free_cashflow","chip_concentration","chip_pressure",
+                 "profit_pressure","moneyflow_signal","margin_change","institution_buy_sell","pledge_ratio",
+                 "产业空间标签","唯一性标签","卖水人标签","铲子股标签","关键材料标签","关键设备标签","资源矿权标签",
+                 "核心工艺标签","客户认证壁垒","订单验证","产能释放","核心客户","人工备注"]
     existing_cols = [c for c in save_cols if c in all_selected.columns]
     all_selected[existing_cols].to_csv(OUTPUT_CSV, index=False, encoding="utf-8-sig")
     print(f"\n[CSV] 结果保存至 {OUTPUT_CSV}  ({len(all_selected)} 只)")
 
-    # 16b. 生成Excel看板
-    try:
-        excel_path = export_excel_dashboard(all_selected, stats)
-        print(f"[XLSX] 看板保存至 {excel_path}")
-    except PermissionError as e:
-        print(f"[WARN] Excel文件可能正被占用，本次跳过Excel写入: {e}")
+    # 16b. 本次总包升级按用户要求不修改Excel。
+    print("[XLSX] 本次按要求跳过Excel写入")
 
     # 17. 生成HTML
     html = generate_html_report(assassin, satellite, core, candidate_pool, mkt, zt_perf, zha_ban,
@@ -2984,7 +3377,7 @@ def main():
     print(f"  刺客仓  {len(assassin):3d} 只")
     print(f"  卫星仓  {len(satellite):3d} 只")
     print(f"  核心仓  {len(core):3d} 只")
-    print(f"  额外候选池  {len(candidate_pool):3d} 只")
+    print(f"  观察仓  {len(candidate_pool):3d} 只")
     print(f"\n[TIME] 总耗时 {elapsed:.0f} 秒")
 
 if __name__ == "__main__":
